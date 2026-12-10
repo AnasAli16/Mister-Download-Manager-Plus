@@ -64,6 +64,12 @@ const YTDLP_KEY: &str = include_str!("../keys/yt-dlp.asc");
 /// 5826D399249DE856EA087D802E293C28E8A69D74): release.yml signs each release's SHA256SUMS.txt
 /// with it (the MDM_RELEASE_KEY secret), and MDM updates itself only from a list it signed.
 const MDM_KEY: &str = include_str!("../keys/mdm-release.asc");
+/// MDM Plus's own release signing key (Ed25519, fingerprint
+/// 761CD96A902F2B32B9CDC9B58B9601F945348FA4): this fork's release.yml signs its releases'
+/// SHA256SUMS.txt with it (the fork's MDM_RELEASE_KEY secret). The original project's key above
+/// still counts, for the lists this copy takes from the original's releases (ffmpeg's builds,
+/// Mesa, Windows 7's helpers); its own updates come from this fork's releases only (help.rs).
+const PLUS_KEY: &str = include_str!("../keys/mdm-plus-release.asc");
 /// Where releases come from: GitHub's API, else its pages (`github`, #1337).
 const RELEASES: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
 /// yt-dlp's repository on GitHub.
@@ -261,7 +267,7 @@ pub fn signed_by_ytdlp(sums: &[u8], sig: &[u8]) -> bool {
 /// Whether `sums` (a release's SHA256SUMS.txt) carries a valid signature `sig` by Mister
 /// Download Manager's release key.
 pub fn signed_by_mdm(sums: &[u8], sig: &[u8]) -> bool {
-    if signed_by(MDM_KEY, sums, sig) {
+    if signed_by(PLUS_KEY, sums, sig) || signed_by(MDM_KEY, sums, sig) {
         return true;
     }
     // Update now's end-to-end tests (feature `test-update`, never in a release): a fake
@@ -746,6 +752,19 @@ mod tests {
         // Each key signs for itself only.
         assert!(!signed_by_ytdlp(sums, sig));
         assert!(!signed_by_mdm(SUMS, SIG));
+    }
+
+    #[test]
+    fn mdm_plus_releases_are_checked_against_the_forks_own_key() {
+        let sums = include_bytes!("../tests/fixtures/plus-sums.txt");
+        let sig = include_bytes!("../tests/fixtures/plus-sums.txt.sig");
+        assert!(signed_by_mdm(sums, sig));
+        assert!(signed_by(PLUS_KEY, sums, sig));
+        assert!(!signed_by(MDM_KEY, sums, sig));
+        let mut forged = sums.to_vec();
+        forged[0] = if forged[0] == b'0' { b'1' } else { b'0' };
+        assert!(!signed_by_mdm(&forged, sig));
+        assert!(!signed_by_ytdlp(sums, sig));
     }
 
     #[test]

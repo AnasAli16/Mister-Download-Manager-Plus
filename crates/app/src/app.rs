@@ -16046,6 +16046,33 @@ impl App {
                 chosen = Some((Cmd::BatchClipboard, None));
             }
         }
+        // MDM Plus: Ctrl+V in the main window downloads the links in the pasted text, as Ctrl+B
+        // does; not while a text box (Find, a filter) has the keys, where it pastes as usual. The
+        // windowing library sends the clipboard's text with the key (a Paste event); where it
+        // sends the key alone, Ctrl+B's own read of the clipboard (off the window's thread, #418).
+        if chosen.is_none()
+            && self.popup.is_none()
+            && self.open_menu.is_none()
+            && ctx.memory(|m| m.focused().is_none())
+        {
+            let (pasted, paste_key) = ctx.input_mut(|i| {
+                let mut pasted = None;
+                i.events.retain(|e| match e {
+                    egui::Event::Paste(t) if pasted.is_none() => {
+                        pasted = Some(t.clone());
+                        false
+                    }
+                    _ => true,
+                });
+                (pasted, consume_command_key(i, egui::Key::V))
+            });
+            if let Some(text) = pasted {
+                tracing::info!("Ctrl+V in the main window: the pasted text's links");
+                self.batch_from_clipboard(Some(&text), &ctx);
+            } else if paste_key {
+                chosen = Some((Cmd::BatchClipboard, None));
+            }
+        }
         // Delete removes the selected downloads, Shift+Delete with their files (both ask first);
         // not while a text box (Find, a filter) has the keys.
         if chosen.is_none()

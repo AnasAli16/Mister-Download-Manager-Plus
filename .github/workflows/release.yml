@@ -955,15 +955,16 @@ jobs:
           $files = Get-ChildItem dist -File | Sort-Object Name
           $sums = $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
           Set-Content -Encoding ascii dist/SHA256SUMS.txt $sums
-          # Signed with MDM's release key (fingerprint 5826D399249DE856EA087D802E293C28E8A69D74):
+          # Signed with MDM's release key (fingerprint 761CD96A902F2B32B9CDC9B58B9601F945348FA4):
           # MDM updates itself only from a list it signed
-          # (crates/tools/src/update.rs; the public key is crates/tools/keys/mdm-release.asc).
+          # (crates/tools/src/update.rs; the public key is crates/tools/keys/mdm-plus-release.asc:
+          # MDM Plus's own key, this fork's MDM_RELEASE_KEY secret).
           if ($env:MDM_RELEASE_KEY) {
             $key = Join-Path $env:RUNNER_TEMP "mdm-release.asc"
             Set-Content -Encoding ascii $key $env:MDM_RELEASE_KEY
             gpg --batch --quiet --import $key
             Remove-Item $key
-            gpg --batch --yes --detach-sign --local-user 5826D399249DE856EA087D802E293C28E8A69D74 `
+            gpg --batch --yes --detach-sign --local-user 761CD96A902F2B32B9CDC9B58B9601F945348FA4 `
               --output dist/SHA256SUMS.txt.sig dist/SHA256SUMS.txt
             if ($LASTEXITCODE) { throw "signing SHA256SUMS.txt failed" }
             gpg --batch --verify dist/SHA256SUMS.txt.sig dist/SHA256SUMS.txt
@@ -976,7 +977,7 @@ jobs:
             # ffmpeg_list.py own), named first; an MDM from before them keeps taking BtbN's `build`
             # lines.
             Copy-Item tools/release/ffmpeg-builds.txt dist/ffmpeg-builds.txt
-            gpg --batch --yes --detach-sign --local-user 5826D399249DE856EA087D802E293C28E8A69D74 `
+            gpg --batch --yes --detach-sign --local-user 761CD96A902F2B32B9CDC9B58B9601F945348FA4 `
               --output dist/ffmpeg-builds.txt.sig dist/ffmpeg-builds.txt
             if ($LASTEXITCODE) { throw "signing ffmpeg-builds.txt failed" }
             gpg --batch --verify dist/ffmpeg-builds.txt.sig dist/ffmpeg-builds.txt

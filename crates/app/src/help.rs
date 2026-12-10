@@ -11,16 +11,17 @@ use egui::{pos2, vec2};
 use crate::dialogs::{Outcome, window};
 use crate::winui::{self, ButtonKind, r};
 
-/// The repository: problem reports, releases, source, licences.
-pub const REPO: &str = "https://github.com/anefzaoui/misterdownloadmanager";
+/// The repository: problem reports, releases, source, licences. MDM Plus: this fork's, whose
+/// releases are the ones this copy updates to (the original: github.com/anefzaoui/misterdownloadmanager).
+pub const REPO: &str = "https://github.com/AnasAli16/Mister-Download-Manager-Plus";
 /// The creator's GitHub Sponsors page: Help → Support MDM, About's last line. The website, the
 /// extension's popup and the repository's Sponsor button (.github/FUNDING.yml) point there too.
 pub const SPONSORS: &str = "https://github.com/sponsors/anefzaoui";
 pub(crate) const LATEST: &str =
-    "https://api.github.com/repos/anefzaoui/misterdownloadmanager/releases/latest";
+    "https://api.github.com/repos/AnasAli16/Mister-Download-Manager-Plus/releases/latest";
 /// The repository on GitHub (`owner/name`): its release pages when GitHub's API refuses for its
 /// rate limit (#1337).
-const REPO_PATH: &str = "anefzaoui/misterdownloadmanager";
+const REPO_PATH: &str = "AnasAli16/Mister-Download-Manager-Plus";
 /// The running version (`0.6.0-pre.1` between releases, `0.6.0` for one): mdm-version, from
 /// Cargo.toml's one line.
 pub const VERSION: &str = mdm_version::VERSION;
@@ -1190,7 +1191,7 @@ impl About {
 const SHORTCUTS: [(&str, &str); 30] = [
     ("Ctrl+N", "Add a download (Add URL)"),
     (
-        "Ctrl+B",
+        "Ctrl+B, Ctrl+V",
         "Download the links in the clipboard (Add batch download from clipboard)",
     ),
     ("Ctrl+F", "Find a download"),
