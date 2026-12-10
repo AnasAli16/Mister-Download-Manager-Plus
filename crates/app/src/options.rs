@@ -84,6 +84,9 @@ enum Sub {
     /// Downloads → Customize "Download progress" dialog → Edit... (#1041, #1966): (show it
     /// when a download starts, starts it minimized).
     Progress { show: bool, minimized: bool },
+    /// Downloads → Virus checking settings → Edit... (MDM Plus, avscan.rs): (Microsoft Defender
+    /// scans each download when it finishes).
+    Virus(bool),
     /// General → Test browser integration...: the checks, read beside the window (#1218) when it
     /// opened, and again once a Set it up finished.
     Test(crate::extension::Tester),
@@ -575,6 +578,7 @@ impl OptionsDialog {
                 })
             }
             "keys" => self.sub = Some(Sub::Keys(self.s.capture_opened)),
+            "virus" => self.sub = Some(Sub::Virus(self.s.scan_downloads)),
             // Export / Import... (#1891).
             "settings" => self.sub = Some(Sub::Transfer),
             "certs" => {
@@ -2507,21 +2511,34 @@ impl OptionsDialog {
         winui::etched_h(&p, o.x + 21.0, o.y + 367.0, 381.0);
         self.user_agent(ui, o);
         winui::etched_h(&p, o.x + 21.0, o.y + 426.0, 381.0);
+        // MDM Plus (avscan.rs): Microsoft Defender scans downloads; greyed where there is none.
+        let virus = crate::avscan::AVAILABLE;
         winui::text_right(
             &p,
             o.x + edit_x - 17.0,
             o.y + 451.0,
             crate::i18n::t("Virus checking settings"),
-            LIGHT_DISABLED(),
+            if virus {
+                LIGHT_TEXT()
+            } else {
+                LIGHT_DISABLED()
+            },
         );
-        winui::button_light(
+        let edit = winui::button_light(
             ui,
             r(o, edit_x, 436.0, edit_w, 21.0),
             // i18n: verb: edit the item
             "Edit...",
-            ButtonKind::Disabled,
+            if virus {
+                ButtonKind::Normal
+            } else {
+                ButtonKind::Disabled
+            },
             false,
         );
+        if virus && edit.clicked() {
+            self.sub = Some(Sub::Virus(self.s.scan_downloads));
+        }
     }
 
     /// "User-Agent for manually added downloads" (#668): Automatic, the default browser's (the
@@ -6611,6 +6628,47 @@ impl OptionsDialog {
                 match out {
                     Outcome::Open => self.sub = Some(Sub::Keys(opened)),
                     Outcome::Done(()) => self.s.capture_opened = opened,
+                    Outcome::Closed => {}
+                }
+            }
+            Sub::Virus(mut on) => {
+                let out = window(
+                    ctx,
+                    "opt-virus",
+                    // i18n: window title: Options → Downloads → Virus checking settings → Edit...
+                    "Virus checking",
+                    [400.0, 170.0],
+                    false,
+                    LIGHT_BG(),
+                    |ui, o| {
+                        let p = ui.painter().clone();
+                        winui::checkbox_light_until(
+                            ui,
+                            o + vec2(14.0, 18.0),
+                            &mut on,
+                            // i18n: check box in Options → Downloads → Virus checking: Microsoft Defender (Windows' own antivirus) scans every download when it finishes
+                            "Scan each download for viruses when it finishes",
+                            true,
+                            Some(o.x + 386.0),
+                        );
+                        winui::paragraph(
+                            &p,
+                            o.x + 14.0,
+                            o.y + 50.0,
+                            crate::i18n::t(
+                                // i18n: Options → Downloads → Virus checking, under its check box; "Scan for viruses" is the right-click command
+                                "Microsoft Defender scans the file, inside ZIP, RAR and 7z archives too (not those locked with a password). If it finds a threat, you choose to delete the file or keep it. Right-click → Scan for viruses scans one download at any time.",
+                            ),
+                            LIGHT_TEXT(),
+                            o.x + 386.0,
+                            14.0,
+                        );
+                        ok_cancel(ui, o, 232.0, 137.0, true)
+                    },
+                );
+                match out {
+                    Outcome::Open => self.sub = Some(Sub::Virus(on)),
+                    Outcome::Done(()) => self.s.scan_downloads = on,
                     Outcome::Closed => {}
                 }
             }

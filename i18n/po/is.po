@@ -945,6 +945,11 @@ msgstr "Einnar skráar torrent heldur nafni sínu"
 msgid "A sound alone has no subtitles"
 msgstr "Hljóð eitt og sér hefur enga texta"
 
+#. text in avscan.rs
+#. what Microsoft Defender found, when it gave no name for it
+msgid "a threat"
+msgstr ""
+
 #. text in phonesystem.rs
 #. the phone's dialog: a time typed wrong; HH:MM is how to type it
 msgid "A time as HH:MM"
@@ -3150,7 +3155,8 @@ msgstr "Sjálfgefnar niðurhalsstillingar"
 msgid "Default max. conn. number"
 msgstr "Sjálfgefið hámark fjölda tenginga"
 
-#. text in the main window's messages (deleting downloads' files); text in a dialog box; button in a dialog box; button in the Options window; text in phonedl.rs; text in phonekit.rs; text in phoneoptions.rs; text in phonesystem.rs; button in rssdlg.rs; text in torrent downloads
+#. text in avscan.rs; text in the main window's messages (deleting downloads' files); text in a dialog box; button in a dialog box; button in the Options window; text in phonedl.rs; text in phonekit.rs; text in phoneoptions.rs; text in phonesystem.rs; button in rssdlg.rs; text in torrent downloads
+#. button of the "Virus found" window: delete the infected file
 #. button: deletes the category
 #. verb: delete the item
 #. the phone's dialog's button: delete (the queue)
@@ -3185,6 +3191,11 @@ msgstr "Eyða týndum"
 #. the phone's queue page: delete this queue (its downloads stay)
 msgid "Delete queue"
 msgstr "Eyða biðröð"
+
+#. text in avscan.rs
+#. in the "Virus found" window, under what was found; "Delete" and "Keep" are its buttons
+msgid "Delete removes the file from the disk and the download from the list. Keep leaves it as it is: don't open it unless you trust it."
+msgstr ""
 
 #. text in a dialog box
 #. {category} = a category name such as "Music" (keep the braces as they are)
@@ -5522,6 +5533,11 @@ msgstr "Vottorð þess er ekki það sem búist var við. Paraðu það aftur me
 msgid "Its downloads and videos come straight here, with ads blocked."
 msgstr "Niðurhal og myndbönd koma beint hingað, með auglýsingar lokaðar."
 
+#. text in avscan.rs
+#. why a download wasn't scanned for viruses: its file was deleted or moved away
+msgid "its file isn't there anymore"
+msgstr ""
+
 #. text in extracting archives (a download's log, the Archive password window)
 #. why an archive wasn't extracted in place (after "Couldn't extract {name}: "); HatchZip took its files out (the archive is gone), but moving them stopped: {to} holds those moved, {left} the others, {error} the system's reason
 #. {error} = an error message (keep the braces as they are)
@@ -5628,6 +5644,11 @@ msgstr "KB/s"
 #. text in a dialog box; text in a download's progress window; text in the Add torrent window
 msgid "KBytes/sec"
 msgstr "KB/sek"
+
+#. text in avscan.rs
+#. button of the "Virus found" window: keep the file as it is
+msgid "Keep"
+msgstr ""
 
 #. text in helpers.rs
 #. Helpers: checkbox: MDM checks for and installs newer versions of its own yt-dlp, ffmpeg, gallery-dl and Node.js by itself
@@ -6493,6 +6514,47 @@ msgstr "Mexíkó"
 #. a country's name (where a download's server is)
 msgid "Micronesia"
 msgstr "Míkrónesía"
+
+#. text in avscan.rs
+#. why a download wasn't scanned for viruses: Microsoft Defender Antivirus (Windows' own antivirus, keep its name) is turned off, usually because another antivirus protects the computer
+msgid "Microsoft Defender Antivirus is turned off (another antivirus may be protecting this computer)"
+msgstr ""
+
+#. text in avscan.rs
+#. why a download wasn't scanned for viruses: Microsoft Defender's scanner failed; {code} is its error code, like 0x80508023
+msgid "Microsoft Defender couldn't scan it (error {code})"
+msgstr ""
+
+#. text in avscan.rs
+#. why a download wasn't scanned for viruses: Microsoft Defender's scanner didn't start or didn't finish in time
+msgid "Microsoft Defender didn't answer"
+msgstr ""
+
+#. text in avscan.rs
+#. in a download's log, and the message box of Right-click → Scan for viruses: Microsoft Defender (Windows' own antivirus) scanned the file and found nothing
+msgid "Microsoft Defender found no threats."
+msgstr ""
+
+#. text in avscan.rs
+#. in the "Virus found" window: {name} is the downloaded file's name, {threats} what Microsoft Defender found, like "Trojan:Win32/Wacatac.B!ml"
+#. {name} = a file name (keep the braces as they are)
+msgid "Microsoft Defender found {threats} in {name}."
+msgstr ""
+
+#. text in avscan.rs
+#. in a download's log: Microsoft Defender found a virus in the file; {threats} its names, like "Trojan:Win32/Wacatac.B!ml"
+msgid "Microsoft Defender found: {threats}"
+msgstr ""
+
+#. text in avscan.rs
+#. why a download wasn't scanned for viruses: Microsoft Defender (Windows' own antivirus) isn't on this computer (always so on Linux and macOS)
+msgid "Microsoft Defender isn't on this computer"
+msgstr ""
+
+#. text in the Options window
+#. Options → Downloads → Virus checking, under its check box; "Scan for viruses" is the right-click command
+msgid "Microsoft Defender scans the file, inside ZIP, RAR and 7z archives too (not those locked with a password). If it finds a threat, you choose to delete the file or keep it. Right-click → Scan for viruses scans one download at any time."
+msgstr ""
 
 #. text in standard windows
 #. a window's title-bar button: minimizes the window
@@ -7531,6 +7593,11 @@ msgstr "ekki frá einum netþjóni (jafningjum eða hjálparþjóni)"
 #. the phone's queue page: the queue isn't running
 msgid "Not running"
 msgstr "Ekki í gangi"
+
+#. text in avscan.rs
+#. in a download's log, and the message box of Right-click → Scan for viruses: the file couldn't be scanned; {why} says why, like "Microsoft Defender isn't on this computer"
+msgid "Not scanned for viruses: {why}"
+msgstr ""
 
 #. text in phonesystem.rs
 #. the phone's queue card: the queue has no start or stop time
@@ -9270,6 +9337,21 @@ msgstr "Vistað í {file}."
 #. the trailing ... means it is still going on: keep it
 msgid "Saving..."
 msgstr "Vista..."
+
+#. checkbox in the Options window; text in settingsnames.rs
+#. check box in Options → Downloads → Virus checking: Microsoft Defender (Windows' own antivirus) scans every download when it finishes
+msgid "Scan each download for viruses when it finishes"
+msgstr ""
+
+#. message or event log entry in the main window
+msgid "Scan for viruses"
+msgstr ""
+
+#. text in the download list (sizes, speeds, status)
+#. a download's status while Microsoft Defender (Windows' own antivirus) scans its file for viruses
+#. the trailing ... means it is still going on: keep it
+msgid "Scanning for viruses..."
+msgstr ""
 
 #. text in phonesystem.rs; tab in the Scheduler window
 #. the phone's queue page: the section of when the queue runs by itself
@@ -13149,9 +13231,19 @@ msgstr "Jómfrúaeyjar (breskar)"
 msgid "Virgin Islands (U.S.)"
 msgstr "Jómfrúaeyjar (Bandaríkin)"
 
+#. window title in the Options window
+#. window title: Options → Downloads → Virus checking settings → Edit...
+msgid "Virus checking"
+msgstr ""
+
 #. text in the Options window
 msgid "Virus checking settings"
 msgstr "Stillingar vírusathugunar"
+
+#. window title in avscan.rs
+#. window title: Microsoft Defender found a virus in a downloaded file
+msgid "Virus found"
+msgstr ""
 
 #. text in archtest.rs
 #. why a split archive (in several files, its volumes) isn't tested yet, in "{name} isn't complete ({why})"; {n} is the number of the volume not downloaded yet
@@ -16005,8 +16097,8 @@ msgstr "Ctrl+A"
 #. key name or combination in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. translate key names as the keyboard shows them (e.g. Strg for Ctrl)
 msgctxt "key"
-msgid "Ctrl+B"
-msgstr "Ctrl+B"
+msgid "Ctrl+B, Ctrl+V"
+msgstr ""
 
 #. key name or combination in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. translate key names as the keyboard shows them (e.g. Strg for Ctrl)
@@ -17038,6 +17130,12 @@ msgstr "&Stöðva biðröð"
 msgctxt "menu"
 msgid "Save .torrent file as..."
 msgstr "Vista .torrent-skrá sem..."
+
+#. menu command in the main window
+#. verb: Microsoft Defender (Windows' own antivirus) scans the downloaded file for viruses
+msgctxt "menu"
+msgid "Scan for viruses"
+msgstr ""
 
 #. menu command in the main window
 #. command: opens this queue's schedule (when it starts and stops)

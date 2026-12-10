@@ -562,6 +562,11 @@ pub const NAMES: &[(&str, &str, How)] = &[
         How::Plain,
     ),
     (
+        "scan_downloads",
+        crate::i18n::mark("Scan each download for viruses when it finishes"),
+        How::Plain,
+    ),
+    (
         "show_start_dialog",
         crate::i18n::mark("Show start download dialog"),
         How::Plain,

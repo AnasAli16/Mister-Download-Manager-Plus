@@ -13167,3 +13167,54 @@ pub fn network_state() -> Option<crate::metered::NetState> {
 pub fn network_state() -> Option<crate::metered::NetState> {
     None
 }
+
+/// Microsoft Defender Antivirus' command line scanner (`MpCmdRun.exe`, avscan.rs): the newest
+/// one its updates placed under `%ProgramData%\Microsoft\Windows Defender\Platform\<version>`,
+/// else the one Windows ships in `%ProgramFiles%\Windows Defender`. None: Defender isn't here
+/// (Windows Server without it, a copy of Windows that removed it).
+pub fn defender_program() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let platform = std::env::var_os("ProgramData")
+        .map(|d| PathBuf::from(d).join(r"Microsoft\Windows Defender\Platform"));
+    let mut found: Vec<(Vec<u64>, PathBuf)> = platform
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let exe = e.path().join("MpCmdRun.exe");
+            exe.is_file().then(|| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                (crate::avscan::version_key(&name), exe)
+            })
+        })
+        .collect();
+    found.sort();
+    if let Some((_, exe)) = found.pop() {
+        return Some(exe);
+    }
+    let shipped =
+        PathBuf::from(std::env::var_os("ProgramFiles")?).join(r"Windows Defender\MpCmdRun.exe");
+    shipped.is_file().then_some(shipped)
+}
+
+/// Ask Microsoft Defender to scan `path` (a file, or a folder and what it holds; archives are
+/// looked into), leaving what it finds where it is (`-DisableRemediation`: the person chooses
+/// to delete or keep it). Its exit code and what it wrote; None when it couldn't run or took
+/// longer than `limit` (it is then ended). No console window shows.
+pub fn defender_scan(
+    program: &std::path::Path,
+    path: &std::path::Path,
+    limit: std::time::Duration,
+) -> Option<(i32, String)> {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(["-Scan", "-ScanType", "3", "-File"])
+        .arg(path)
+        .arg("-DisableRemediation")
+        // CREATE_NO_WINDOW: no console flashing up.
+        .creation_flags(0x0800_0000);
+    let out = crate::launch::output_within(&mut cmd, limit)?;
+    let code = out.status.code().unwrap_or(-1);
+    Some((code, String::from_utf8_lossy(&out.stdout).into_owned()))
+}
