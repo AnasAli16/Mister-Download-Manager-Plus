@@ -659,6 +659,8 @@ enum Cmd {
     Extract,
     /// Right-click → Test archive (#1661): read a finished ZIP, 7z or RAR back and check it.
     TestArchive,
+    /// Right-click → Scan for viruses (MDM Plus, avscan.rs): Microsoft Defender scans the file.
+    ScanVirus,
     /// Tasks → Link grabber… (#37): the window, empty (links pasted in) or as it is.
     LinkGrabber,
     /// Downloads → Find (Ctrl-F) / Find Next (F3).
@@ -1835,6 +1837,8 @@ pub struct App {
     extracts: crate::extractq::Extracts,
     /// Archives tested when their download completes, before it counts as done (#1661).
     tests: crate::archtest::Tests,
+    /// Downloads scanned for viruses by Microsoft Defender (MDM Plus, avscan.rs).
+    scans: crate::avscan::Scans,
     /// The tests MDM's closing stopped were queued again (at the first frame).
     tests_resumed: bool,
     /// A damaged ZIP's file being made a part file again beside the window, its damaged parts to
@@ -2966,6 +2970,7 @@ impl App {
             assistive_checked: None,
             extracts,
             tests: Default::default(),
+            scans: Default::default(),
             tests_resumed: false,
             refetching: Vec::new(),
             deleter: {
@@ -5312,6 +5317,10 @@ impl App {
             // Right-click → Test archive on the first download (#1661), for screenshots and
             // checks: its outcome's message box.
             "test-archive" if first.is_some() => self.run(Cmd::TestArchive, first, ctx),
+            // "Virus found" with a sample threat, for screenshots (avscan.rs).
+            "virus-found" => self.scans.sample(),
+            // Right-click → Scan for viruses on the first download, for screenshots and checks.
+            "scan-virus" if first.is_some() => self.run(Cmd::ScanVirus, first, ctx),
             "gallery" => {
                 let dir = self
                     .settings
@@ -5487,6 +5496,8 @@ impl App {
                     "remote" | "pair" | "sendto" | "aria2" => 11,
                     // Downloads → Customize "Download progress" dialog → Edit... (#1041).
                     "progress" => 3,
+                    // Downloads → Virus checking settings → Edit... (avscan.rs).
+                    "virus" => 3,
                     _ => 0,
                 };
                 self.run(Cmd::Options, None, ctx);
@@ -6653,6 +6664,7 @@ impl App {
             .collect();
         self.extracts.forget(ids);
         self.tests.forget(ids);
+        self.scans.forget(ids);
         let doomed = ids
             .iter()
             .filter_map(|id| self.take_off_list(*id, files))
@@ -12679,6 +12691,12 @@ impl App {
                     }
                 }
             }
+            Cmd::ScanVirus => {
+                for id in self.targets(target) {
+                    self.scans.by_hand(id, &mut self.items);
+                }
+                self.scans.poll(&mut self.items, ctx);
+            }
             Cmd::VerifyChecksum => {
                 if let Some(id) = target
                     && !self.checksums.iter().any(|c| c.id == id)
@@ -13210,6 +13228,12 @@ impl App {
         // An archive is tested before its download counts as done (#1661): its finishing (its
         // sound, Download complete, its extraction) waits for the test's outcome.
         self.poll_tests(&mut finished, ctx);
+        // Microsoft Defender scans each finished download when Options says so (avscan.rs):
+        // beside it, its finishing (Download complete) doesn't wait.
+        for id in &finished {
+            self.scans.finished(*id, &mut self.items, &self.settings);
+        }
+        self.scans.poll(&mut self.items, ctx);
         // A video or gallery whose helper seems out of date: a newer one first (#1544).
         failed.retain(|id| !self.heal_if_outdated(*id, ctx));
         // A folder that can't be written: another that can, and on it goes (#2544).
@@ -14875,6 +14899,8 @@ impl App {
         let testable = chosen
             .iter()
             .any(|i| crate::archtest::testable(i) && !i.testing && !self.extracts.extracting(i.id));
+        let scannable =
+            crate::avscan::AVAILABLE && chosen.iter().any(|i| crate::avscan::scannable(i));
         let torrent = it.and_then(|i| i.torrent.as_ref().map(|t| (i, t)));
         let refreshable = !live
             && !done
@@ -14928,6 +14954,8 @@ impl App {
             I("Extract", Cmd::Extract, extractable, false),
             // i18n: verb: read the downloaded archive (zip, 7z, rar) back and check that none of its files is damaged
             I("Test archive", Cmd::TestArchive, testable, false),
+            // i18n: verb: Microsoft Defender (Windows' own antivirus) scans the downloaded file for viruses
+            I("Scan for viruses", Cmd::ScanVirus, scannable, false),
             Sep,
             // i18n: verb: removes the download from the list
             I("Remove", Cmd::Remove, any_idle, false),
@@ -18090,6 +18118,32 @@ impl App {
                     }
                 }
             }
+        }
+        // Microsoft Defender found a threat (avscan.rs): Delete removes the file and the row.
+        if self.scans.found.is_some()
+            && self.hold.lets(crate::hold::PopUp::VirusFound, now)
+            && let Some(d) = &mut self.scans.found
+        {
+            match d.show(ctx) {
+                Outcome::Open => {}
+                Outcome::Closed | Outcome::Done(false) => self.scans.found = None,
+                Outcome::Done(true) => {
+                    let id = d.id;
+                    self.scans.found = None;
+                    if self.items.iter().any(|i| i.id == id && i.live.is_none()) {
+                        self.remove_downloads(&[id], true);
+                        self.dirty = true;
+                    }
+                }
+            }
+        }
+        // Scan for viruses' outcome when it found nothing or couldn't scan (one at a time).
+        if self.scans.told.is_some()
+            && self.hold.lets(crate::hold::PopUp::VirusScanned, now)
+            && self.notice.is_none()
+            && let Some(text) = self.scans.told.take()
+        {
+            self.notice = Some((crate::i18n::mark("Scan for viruses"), text));
         }
         // Test archive's outcome, when it found no damage (one at a time).
         if self.tests.told.is_some()

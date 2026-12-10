@@ -3180,6 +3180,10 @@ Everything below ships together, in version 0.6.0, the next release.
   machine headless with its CPU cap, runs a program in it and returns its exit code and output,
   copies files in and out, and shuts it down; the machine's account stays in a private file that
   only the helper reads, never on a command line or on screen
+- ✅ MDM Plus: scan downloads for viruses with Microsoft Defender (Windows): Right-click → **Scan
+  for viruses**, or every download when it finishes (**Options → Downloads → Virus checking
+  settings**); inside archives too, and when it finds a threat you choose to delete the file or
+  keep it
 
 ## Being worked on
 

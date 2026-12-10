@@ -8243,3 +8243,21 @@ mod processor_tests {
         assert_eq!(proc_stat_times(""), None);
     }
 }
+
+/// Microsoft Defender Antivirus' scanner (avscan.rs, `win32::defender_program`): Windows' own.
+/// Linux, macOS and Android have no Defender for MDM to ask (Defender for Endpoint on Linux and
+/// macOS is a company's managed install, with another command), so there is none: Right-click →
+/// Scan for viruses says Windows' Defender isn't on this computer, and Options greys the
+/// automatic scan.
+pub fn defender_program() -> Option<PathBuf> {
+    None
+}
+
+/// `win32::defender_scan`'s counterpart: never asked, as [`defender_program`] finds none.
+pub fn defender_scan(
+    _program: &Path,
+    _path: &Path,
+    _limit: std::time::Duration,
+) -> Option<(i32, String)> {
+    None
+}

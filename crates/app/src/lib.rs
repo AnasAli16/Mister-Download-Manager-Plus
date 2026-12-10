@@ -2,6 +2,7 @@
 
 mod app;
 mod archtest;
+mod avscan;
 mod batch;
 mod browsericons;
 mod categories;

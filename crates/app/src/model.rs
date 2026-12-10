@@ -990,6 +990,10 @@ pub struct Item {
     /// While its test runs: how far it is, in thousandths (its thread counts). Memory only.
     #[serde(skip)]
     pub(crate) test_progress: Option<std::sync::Arc<std::sync::atomic::AtomicU32>>,
+    /// Microsoft Defender is scanning its file for viruses, or will next (avscan.rs): the row
+    /// says "Checking...". Memory only.
+    #[serde(skip)]
+    pub(crate) scanning: bool,
     /// Its archive's last test found it damaged (#1661): the row says "Damaged" until it is
     /// downloaded again or a test finds it whole.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1929,6 +1933,7 @@ impl Item {
             live_copy: false,
             testing: false,
             test_progress: None,
+            scanning: false,
             damaged: false,
             checksum_warning: None,
             refetched: false,
@@ -2477,6 +2482,14 @@ impl Item {
     pub fn finishing(&self, short: bool) -> Option<String> {
         if let Some(testing) = self.archive_testing(short) {
             return Some(testing);
+        }
+        if self.scanning && self.status == Status::Complete {
+            return Some(if short {
+                checking("...")
+            } else {
+                // i18n: a download's status while Microsoft Defender (Windows' own antivirus) scans its file for viruses
+                crate::i18n::t("Scanning for viruses...").to_owned()
+            });
         }
         let s = self.snap.as_ref()?;
         if !matches!(s.state, State::Verifying | State::Merging) {

@@ -423,6 +423,9 @@ pub struct Settings {
     /// Downloads → "Mark downloaded files as coming from the internet" (#813): Windows' Mark of
     /// the Web, macOS' quarantine, Linux's origin attributes (`webmark`).
     pub mark_downloads: bool,
+    /// Downloads → Virus checking settings → Edit... (MDM Plus, avscan.rs): Microsoft Defender
+    /// scans each download when it finishes. Off: only Right-click → Scan for viruses does.
+    pub scan_downloads: bool,
     /// Downloads.
     pub show_start_dialog: bool,
     /// Downloads → Customize "Download progress" dialog → Edit... (#1041): a download's
@@ -856,6 +859,7 @@ impl Default for Settings {
             folder_history: Vec::new(),
             set_creation_date: false,
             mark_downloads: true,
+            scan_downloads: false,
             show_start_dialog: true,
             show_progress: true,
             show_progress_minimized: false,
