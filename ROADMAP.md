@@ -2693,6 +2693,8 @@ Everything below ships together, in version 0.6.0, the next release.
   ([#1237](https://github.com/anefzaoui/misterdownloadmanager/issues/1237))
 - ✅ Torrents: peers at addresses that can't be on the internet are left alone, whoever names
   them (a tracker, the DHT, another peer), as trackers there already were
+- ✅ MDM Plus: AI assistants (MCP) start MDM in the notification area when it isn't running, and
+  download a page's video or its sound without a window (`look_up_video`, `download_video`)
 - ✅ AI assistants (MCP) can stop the main download queue too (`stop_queue`), and the automation
   API's queue actions take the main download queue when no queue is named (thanks to
   [@abdul-karim-mia](https://github.com/abdul-karim-mia))

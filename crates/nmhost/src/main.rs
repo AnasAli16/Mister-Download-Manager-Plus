@@ -1363,7 +1363,7 @@ fn deliver(cmd: &mdm_ipc::Command) -> Result<(), Undelivered> {
                 Undelivered::NotRunning(format!("cannot start {}: {e}", bundle.display()))
             })?
     } else {
-        start_detached(&app)
+        mdm_ipc::start_hidden(&app)
             .map_err(|e| Undelivered::NotRunning(format!("cannot start {}: {e}", app.display())))?
     };
     #[cfg(windows)]
@@ -1388,42 +1388,6 @@ fn deliver(cmd: &mdm_ipc::Command) -> Result<(), Undelivered> {
     Err(Undelivered::NotRunning(
         "Mister Download Manager did not start".into(),
     ))
-}
-
-/// Start the app outside the browser's reach: browsers end a host's whole process tree (on
-/// Windows a job object, elsewhere its process group) once it has answered, which would end an
-/// app this host started along with it (MDN, "Native messaging": closing the native app).
-/// Started in the notification area / minimized (#226, #1333); only the dialog opens.
-fn start_detached(app: &std::path::Path) -> io::Result<std::process::Child> {
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new(app);
-    cmd.arg(mdm_ipc::FROM_HOST);
-    // The browser's message pipes are this host's standard streams: never the app's.
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-        let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-        // Leaving the job is refused when the job doesn't allow it: then without.
-        if let Ok(child) = cmd
-            .creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB)
-            .spawn()
-        {
-            return Ok(child);
-        }
-        cmd.creation_flags(flags);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    cmd.spawn()
 }
 
 fn exe_dir() -> Result<PathBuf, String> {

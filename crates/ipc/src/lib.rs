@@ -1123,6 +1123,44 @@ fn show_name(w: &str) -> String {
     lower
 }
 
+/// Start the app at `app` in the background ([`FROM_HOST`]: in the notification area, its window
+/// hidden, #1333), for a program that needs it running: the browser's native host, the MCP
+/// server. Out of the starter's reach: browsers end a host's whole process tree (on Windows a job
+/// object, elsewhere its process group) once it has answered, and an assistant ends its MCP
+/// server's, which would end an app started from there along with it (MDN, "Native messaging":
+/// closing the native app). The starter's standard streams (the browser's message pipes, the
+/// assistant's MCP stream) are never the app's.
+pub fn start_hidden(app: &std::path::Path) -> std::io::Result<std::process::Child> {
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(app);
+    cmd.arg(FROM_HOST);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+        // Leaving the job is refused when the job doesn't allow it: then without.
+        if let Ok(child) = cmd
+            .creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB)
+            .spawn()
+        {
+            return Ok(child);
+        }
+        cmd.creation_flags(flags);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()
+}
+
 /// Parse IDM's command line: `/d URL [/p dir] [/f name] [/a] [/n] [/q] [/s]` (case-insensitive;
 /// `-d` also accepted). Returns None when there is nothing to do.
 pub fn parse_args(args: &[String]) -> Option<Command> {

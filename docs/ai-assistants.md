@@ -8,8 +8,11 @@ MDM comes with an [MCP](https://modelcontextprotocol.io) server, `misterdownload
 - "Download https://example.com/big.iso to D:\ISOs tonight, don't start it yet."
 - "Pause everything that's downloading."
 - "Remove the finished downloads from the list but keep the files."
+- "Download this YouTube video in 1080p", "Save only the sound of this TikTok as MP3."
 
 The assistant starts the server itself; you only tell the assistant where it is, once. The server passes each request to the app through its [automation API](command-line.md#the-automation-api), on this computer only.
+
+MDM doesn't need its window for any of it: it can stay hidden in the notification area (the system tray). When MDM isn't running, the server starts it there by itself, its window hidden, with its downloads, queues and Scheduler running; you see only its icon. To have the server never start MDM, give it `MDM_MCP_START=off` in the assistant's settings (in Claude Desktop's config, `"env": { "MDM_MCP_START": "off" }` beside `"command"`).
 
 ## What the assistant can do
 
@@ -19,6 +22,8 @@ The assistant starts the server itself; you only tell the assistant where it is,
 | `add_download` | Adds an http, https, ftp or ftps address and starts it, or only queues it (into the main queue by default, or a designated queue). It can say which folder, file name and category to use, the checksum the finished file must have, in the same form as the command line's `--checksum` (hex MD5, SHA-1, SHA-256, SHA-512 or CRC32, optionally named, e.g. `sha256:…`), and a custom Referer, User-Agent, or Cookie header. A magnet link opens **Add torrent** in MDM, for you to choose the files. |
 | `pause_downloads` | Pauses running downloads. |
 | `resume_downloads` | Starts or resumes stopped, queued or failed downloads. |
+| `look_up_video` | Looks a web page's video up (YouTube, Facebook, Instagram, TikTok, X and the other sites yt-dlp knows) and lists its qualities: height, frame rate, codec, size, sound only, and which one is the most compatible (H.264 with AAC in an MP4). |
+| `download_video` | Downloads a page's video, or only its sound, as the browser's **Download video** button does, without opening a window: the best quality, the most compatible one, the sound (or MP3), the most pixels up to a height (`720`), or a choice from `look_up_video`. It goes to the Video folder (Music for sound only), and starts or waits in the queue as **Options → Downloads** says. A playlist or a channel is chosen from in MDM's window. Needs MDM with its window (shown or in the tray), not a [server](server.md) started `--headless`. |
 | `remove_downloads` | Removes downloads from the list and keeps their files, or deletes the files too when asked. A running download must be paused first. |
 | `start_queue` | Starts a download queue (the main queue by default, or by name). |
 | `stop_queue` | Stops a download queue (the main queue by default, or by name). |
@@ -35,7 +40,7 @@ Listing and acting on downloads needs MDM's automation API, which is off until y
 misterdownloadmanager-cli api on
 ```
 
-`misterdownloadmanager-cli api off` turns it off again. Without the API, the assistant can still add downloads, the same as MDM's [command line](command-line.md#the-apps-command-line).
+`misterdownloadmanager-cli api off` turns it off again. Without the API, the assistant can still add downloads and videos, the same as MDM's [command line](command-line.md#the-apps-command-line) and the browser's button.
 
 ### 2. Find the server
 
@@ -101,7 +106,9 @@ MDM itself still sends nothing anywhere: the server talks only to the MDM on thi
 
 | The assistant says | What to do |
 |---|---|
-| Mister Download Manager isn't running | Start MDM. The server can't start it for you. |
+| Mister Download Manager isn't running, and it couldn't be started | The server starts the MDM installed beside it; check that `misterdownloadmanager` is in the same folder as `misterdownloadmanager-mcp`, and that `MDM_MCP_START` isn't `off`. Or start MDM yourself. |
+| yt-dlp isn't installed | Open MDM once and click **Install yt-dlp** in **Helpers...** (the Download video window offers it too). |
+| can't download that video without its window | MDM runs as a [server](server.md) (`--headless`), which downloads files, magnet links and torrents but not a page's video: use the desktop MDM for videos (it can stay in the notification area). |
 | The automation API is off | Run `misterdownloadmanager-cli api on` with MDM running. |
 | MDM didn't answer in time | A window in MDM may be waiting for you (a question, **Add torrent**); answer it and ask again. |
 | MDM refused the request | MDM's channel file is from an earlier start; restart MDM. |

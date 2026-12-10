@@ -4,9 +4,11 @@
 //! (docs/command-line.md): nothing here downloads by itself. Guide: docs/ai-assistants.md.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use mdm_ipc::Command;
-use mdm_ipc::api::{API_OFF as API_OFF_CODE, ErrorAnswer, ListAnswer};
+use mdm_ipc::api::{API_OFF as API_OFF_CODE, ErrorAnswer, ListAnswer, VideoChoice};
+use mdm_ipc::api::{VideoLookupAnswer, lookup};
+use mdm_ipc::{Command, SendError, VideoLookup, VideoPick};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
@@ -18,21 +20,33 @@ pub type Ask = Arc<dyn Fn(&Command) -> Result<String, String> + Send + Sync>;
 /// Downloads listed when the assistant doesn't say how many.
 const DEFAULT_LIMIT: usize = 100;
 
-const NOT_RUNNING: &str = "Mister Download Manager isn't running. Ask the user to start it, then \
-                           try again.";
+const NOT_RUNNING: &str = "Mister Download Manager isn't running, and it couldn't be started in \
+                           the background. Ask the user to start it, then try again.";
 const API_OFF: &str = "Mister Download Manager's automation API is off. Ask the user to turn it \
                        on once with `misterdownloadmanager-cli api on` (it stays on), then try \
                        again.";
 
-const INSTRUCTIONS: &str = "Controls Mister Download Manager, the download manager running on \
-    this computer. list_downloads shows its downloads with their ids (and optional id, status, \
-    category, queue, or search filtering); pause_downloads, resume_downloads and \
-    remove_downloads act on those ids; add_download adds an address (http, https, ftp, ftps \
-    or a magnet link); start_queue starts a download queue (the main queue by default, or \
-    by name); stop_queue stops a download queue (the main queue by default, or by name). \
-    Listing and acting on downloads, stopping a queue, and starting a named queue need \
-    the app's automation API, which the user turns on with `misterdownloadmanager-cli api on`. \
-    Sizes, free space and speeds are in bytes and bytes per second.";
+const INSTRUCTIONS: &str = "Controls Mister Download Manager, the download manager on this \
+    computer. It works while the app's window is hidden in the notification area (system \
+    tray); when the app isn't running, this server starts it there, its window hidden. \
+    list_downloads shows its downloads with their ids (and optional id, status, category, \
+    queue, or search filtering); pause_downloads, resume_downloads and remove_downloads act on \
+    those ids; add_download adds a file's address (http, https, ftp, ftps or a magnet link); \
+    download_video downloads a video or its sound from a web page (YouTube, Facebook, \
+    Instagram, TikTok, X and the other sites yt-dlp knows), and look_up_video lists that page's \
+    qualities first; start_queue starts a download queue (the main queue by default, or by \
+    name); stop_queue stops a download queue (the main queue by default, or by name). Listing \
+    and acting on downloads, stopping a queue, and starting a named queue need the app's \
+    automation API, which the user turns on with `misterdownloadmanager-cli api on`. Sizes, \
+    free space and speeds are in bytes and bytes per second.";
+
+const NOTHING_FOUND: &str = "Mister Download Manager found nothing to download on that page.";
+
+/// How long a tool waits for a video's look-up before handing back its token to wait on (an
+/// assistant gives a tool about a minute).
+const LOOKUP_WAIT: Duration = Duration::from_secs(45);
+/// How often a look-up is asked about meanwhile.
+const LOOKUP_POLL: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize, JsonSchema, Default)]
 pub struct ListArgs {
@@ -85,6 +99,28 @@ pub struct AddArgs {
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
+pub struct LookUpArgs {
+    /// The video's page (YouTube, Facebook, Instagram, TikTok, X, Vimeo, …).
+    pub url: String,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+pub struct VideoArgs {
+    /// The video's page (YouTube, Facebook, Instagram, TikTok, X, Vimeo, …). Not needed with
+    /// `token`.
+    pub url: Option<String>,
+    /// Which quality: "best" (the default: the most pixels), "compatible" (the most pixels in
+    /// an H.264/AAC MP4 that every editor, TV and phone plays), "audio" (the best sound only),
+    /// "mp3" (the sound as MP3), or the most pixels high it may be ("1080", "720p").
+    pub quality: Option<String>,
+    /// A token from look_up_video (or from an earlier download_video still looking): goes on
+    /// with that look-up instead of starting another.
+    pub token: Option<String>,
+    /// With `token`: the place in look_up_video's `choices` to download, instead of `quality`.
+    pub choice: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
 pub struct QueueArgs {
     /// The name of the download queue to start or stop (default: main queue).
     pub queue: Option<String>,
@@ -127,6 +163,55 @@ impl Server {
             .await
             .map_err(|e| e.to_string())?;
         explain(answer)
+    }
+
+    /// A video's look-up, started (`url`) or gone on with (`token`), waited on for up to
+    /// [`LOOKUP_WAIT`]: ready, or why not in words the assistant can pass on.
+    async fn look_up(
+        &self,
+        url: Option<&str>,
+        token: Option<&str>,
+    ) -> Result<VideoLookupAnswer, String> {
+        let mut answer = match token {
+            Some(token) => self.poll(token).await?,
+            None => {
+                let url = url.map(str::trim).unwrap_or_default();
+                if !video_page(url) {
+                    return Err(format!(
+                        "{url:?} isn't a web page's address (http or https)."
+                    ));
+                }
+                let answer = self
+                    .call(Command {
+                        video_lookup: Some(VideoLookup {
+                            address: url.to_owned(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    })
+                    .await?;
+                read_lookup(&answer)?
+            }
+        };
+        let started = Instant::now();
+        while answer.state == lookup::PENDING && started.elapsed() < LOOKUP_WAIT {
+            tokio::time::sleep(LOOKUP_POLL).await;
+            let Some(token) = answer.token.clone() else {
+                break;
+            };
+            answer = self.poll(&token).await?;
+        }
+        lookup_outcome(answer)
+    }
+
+    async fn poll(&self, token: &str) -> Result<VideoLookupAnswer, String> {
+        let answer = self
+            .call(Command {
+                video_poll: Some(token.to_owned()),
+                ..Default::default()
+            })
+            .await?;
+        read_lookup(&answer)
     }
 
     async fn act(&self, action: &str, ids: Vec<u64>) -> Result<String, String> {
@@ -214,6 +299,108 @@ impl Server {
         } else {
             format!("Added {url} and started it. list_downloads shows its progress.")
         })
+    }
+
+    #[tool(
+        description = "Looks a web page's video up (YouTube, Facebook, Instagram, TikTok, X and \
+                       the other sites yt-dlp knows) and lists what can be downloaded from it: \
+                       its title, a token, and its choices (label, ext, size in bytes, height, \
+                       fps, codec, audio for sound only, compatible for an H.264/AAC MP4). \
+                       download_video takes the token and a choice's place in the list. A \
+                       look-up can take a while: if it isn't done in time, the answer is \
+                       {\"state\": \"pending\", \"token\"}; call download_video or this again \
+                       with that token.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    async fn look_up_video(
+        &self,
+        Parameters(args): Parameters<LookUpArgs>,
+    ) -> Result<String, String> {
+        let answer = self.look_up(Some(&args.url), None).await?;
+        Ok(lookup_summary(&answer))
+    }
+
+    #[tool(
+        description = "Downloads a video, or only its sound, from a web page (YouTube, Facebook, \
+                       Instagram, TikTok, X and the other sites yt-dlp knows) into Mister \
+                       Download Manager's Video folder (Music for sound only), with no window \
+                       shown: give the page's url and a quality (best, compatible, audio, mp3, \
+                       or a height such as 720), or a token and choice from look_up_video. If \
+                       the look-up isn't done in time, the answer is {\"state\": \"pending\", \
+                       \"token\"}: call again with that token. A playlist or channel page has \
+                       to be chosen from in the app's window.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn download_video(
+        &self,
+        Parameters(args): Parameters<VideoArgs>,
+    ) -> Result<String, String> {
+        let token = args
+            .token
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
+        if token.is_none() && args.url.as_deref().is_none_or(|u| u.trim().is_empty()) {
+            return Err("Give the video page's url (or a token from look_up_video).".into());
+        }
+        let answer = self.look_up(args.url.as_deref(), token).await?;
+        if answer.state == lookup::PENDING {
+            return Ok(lookup_summary(&answer));
+        }
+        let choice = match args.choice {
+            Some(i) if i < answer.choices.len() => i,
+            Some(i) => {
+                return Err(format!(
+                    "There is no choice {i}: the page has {} (0 to {}).",
+                    answer.choices.len(),
+                    answer.choices.len().saturating_sub(1)
+                ));
+            }
+            None => pick_choice(&answer.choices, args.quality.as_deref())?,
+        };
+        let token = answer.token.clone().unwrap_or_default();
+        let picked = self
+            .call(Command {
+                video_pick: Some(VideoPick {
+                    token,
+                    choice,
+                    ..Default::default()
+                }),
+                // No Download video window: added as Options say (started, or queued).
+                silent: true,
+                ..Default::default()
+            })
+            .await?;
+        let picked = read_lookup(&picked)?;
+        let what = format!(
+            "{} ({})",
+            answer.title.as_deref().unwrap_or("the video"),
+            answer.choices[choice].label
+        );
+        match picked.state.as_str() {
+            lookup::STARTED => Ok(format!(
+                "Downloading {what}. list_downloads shows its progress."
+            )),
+            lookup::QUEUED => Ok(format!(
+                "Added {what} to the main queue (the app's options say to only queue \
+                 downloads). start_queue starts it."
+            )),
+            lookup::SENT => Ok(format!(
+                "Mister Download Manager took {what}; it is in the list already in that \
+                 quality, so the app did as its options say for a duplicate (it may be asking \
+                 the user in its window)."
+            )),
+            lookup::BUSY => Err(
+                "Mister Download Manager's Download video window is open: ask the user to \
+                 close it, then try again."
+                    .into(),
+            ),
+            _ => Err(use_window(&answer)),
+        }
     }
 
     #[tool(
@@ -387,6 +574,214 @@ fn explain(answer: Result<String, String>) -> Result<String, String> {
     Ok(answer)
 }
 
+/// The program's way to the app: `ask` the running app; when none runs, `start` one (in the
+/// background, its window hidden), wait until it answers a question (an app still starting can
+/// take a connection before it answers on it), for up to `wait` or until the app started quits
+/// (a second copy hands over and quits too, so not at once), then ask it. A request that reached
+/// no app was never taken; the request itself is sent to an app that answers, once.
+pub fn ask_or_start(
+    cmd: &Command,
+    ask: &dyn Fn(&Command) -> Result<String, SendError>,
+    start: &dyn Fn() -> Result<Option<std::process::Child>, String>,
+    wait: Duration,
+    pause: Duration,
+) -> Result<String, String> {
+    let mut child = match ask(cmd) {
+        Ok(answer) => return Ok(answer),
+        Err(SendError::Refused(e)) => return Err(e),
+        Err(SendError::NotRunning(e)) => start().map_err(|why| format!("{e}; {why}"))?,
+    };
+    // A question any app answers, with the automation API on or off (an error then).
+    let probe = Command {
+        query: Some("ready".into()),
+        ..Default::default()
+    };
+    let started = Instant::now();
+    loop {
+        std::thread::sleep(pause);
+        let why = match ask(&probe) {
+            Ok(answer) if !matches!(answer.as_str(), "timeout" | "gone" | "busy") => {
+                return ask(cmd).map_err(|e| e.to_string());
+            }
+            Ok(answer) => answer,
+            Err(e) => e.to_string(),
+        };
+        if started.elapsed() >= wait {
+            return Err(format!(
+                "started it, but it didn't answer within {} s ({why})",
+                wait.as_secs()
+            ));
+        }
+        if started.elapsed() > wait / 4
+            && let Some(c) = child.as_mut()
+            && let Ok(Some(status)) = c.try_wait()
+        {
+            return Err(format!(
+                "started it, but it quit ({status}); its log (logs/mdm.log in its data folder) \
+                 says why"
+            ));
+        }
+    }
+}
+
+/// An address yt-dlp can look a video up at.
+fn video_page(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+}
+
+/// The quality menu's answer read, its labels without the marks that keep them apart in a
+/// right-to-left menu (U+2066 to U+2069), which an assistant would only repeat.
+fn read_lookup(answer: &str) -> Result<VideoLookupAnswer, String> {
+    let mut answer: VideoLookupAnswer =
+        serde_json::from_str(answer).map_err(|e| format!("unreadable answer: {e}"))?;
+    for c in &mut answer.choices {
+        c.label
+            .retain(|ch| !('\u{2066}'..='\u{2069}').contains(&ch));
+    }
+    Ok(answer)
+}
+
+/// A look-up that is ready (or still pending, to wait on with its token), or what became of it.
+fn lookup_outcome(answer: VideoLookupAnswer) -> Result<VideoLookupAnswer, String> {
+    match answer.state.as_str() {
+        lookup::READY if !answer.choices.is_empty() => Ok(answer),
+        lookup::PENDING => Ok(answer),
+        lookup::READY => Err(NOTHING_FOUND.into()),
+        lookup::FAILED => Err(match answer.reason.as_deref() {
+            Some(lookup::NO_YTDLP) => "Mister Download Manager's video helper (yt-dlp) isn't \
+                installed: ask the user to install it in the app (Options → Video, or the \
+                Download video window offers it)."
+                .into(),
+            Some(lookup::NO_CHOICES) => {
+                let mut s = String::from(NOTHING_FOUND);
+                if let Some(n) = &answer.notice {
+                    s.push_str(&format!(" {}", n.text));
+                }
+                s
+            }
+            _ => format!(
+                "Mister Download Manager couldn't look the video up: {}",
+                answer.message.as_deref().unwrap_or("yt-dlp failed")
+            ),
+        }),
+        lookup::LIST => Err(
+            "That page is a playlist or a channel: its videos are chosen in \
+            Mister Download Manager's window (ask the user), or give the address of one video."
+                .into(),
+        ),
+        lookup::BUSY => Err(
+            "Mister Download Manager is looking up two videos already; try again in a \
+                moment."
+                .into(),
+        ),
+        lookup::OFF => Err(
+            "Mister Download Manager's video downloads are turned off for \
+            that site (Options → Video's site rules)."
+                .into(),
+        ),
+        lookup::GONE => Err(
+            "That look-up is no longer there (a token lasts 10 minutes): look \
+            the video up again."
+                .into(),
+        ),
+        _ => Err(use_window(&answer)),
+    }
+}
+
+/// Why the app sent the video to its window: run without one, or an address only the window
+/// takes.
+fn use_window(_answer: &VideoLookupAnswer) -> String {
+    "Mister Download Manager can't download that video without its window: it runs without \
+     one (--headless), or the address needs the Download video window (a Google Drive file). \
+     Use the app as installed on the desktop (it may stay in the notification area), or ask \
+     the user to download it there."
+        .into()
+}
+
+/// What the assistant is told of a look-up: its state, token, title, notice and choices, each
+/// with its place in the list.
+fn lookup_summary(answer: &VideoLookupAnswer) -> String {
+    let choices: Vec<serde_json::Value> = answer
+        .choices
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let mut v = serde_json::to_value(c).unwrap_or_default();
+            v["choice"] = i.into();
+            v
+        })
+        .collect();
+    let mut obj = serde_json::json!({ "state": answer.state, "token": answer.token });
+    if let Some(title) = &answer.title {
+        obj["title"] = title.clone().into();
+    }
+    if let Some(n) = &answer.notice {
+        obj["notice"] = n.text.clone().into();
+    }
+    if !choices.is_empty() {
+        obj["choices"] = choices.into();
+    }
+    obj.to_string()
+}
+
+/// The place in `choices` that fits `quality` ([`VideoArgs::quality`]).
+fn pick_choice(choices: &[VideoChoice], quality: Option<&str>) -> Result<usize, String> {
+    let q = quality
+        .map(|q| q.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let indexed = || choices.iter().enumerate();
+    let videos = || indexed().filter(|(_, c)| !c.audio);
+    let sounds = || indexed().filter(|(_, c)| c.audio);
+    // The most pixels; on a tie the compatible one, then the first listed (the app's order).
+    let tallest = |it: &mut dyn Iterator<Item = (usize, &VideoChoice)>| {
+        it.fold(None::<(usize, &VideoChoice)>, |best, (i, c)| match best {
+            Some((_, b)) if (b.height, b.compatible) >= (c.height, c.compatible) => best,
+            _ => Some((i, c)),
+        })
+        .map(|(i, _)| i)
+    };
+    // The best sound: as the site sends it first, then the most kbit/s.
+    let loudest = |it: &mut dyn Iterator<Item = (usize, &VideoChoice)>| {
+        it.fold(None::<(usize, &VideoChoice)>, |best, (i, c)| match best {
+            Some((_, b)) if (b.original, b.kbps) >= (c.original, c.kbps) => best,
+            _ => Some((i, c)),
+        })
+        .map(|(i, _)| i)
+    };
+    let found = match q.as_str() {
+        "" | "best" | "video" => tallest(&mut videos()),
+        "compatible" | "mp4" => {
+            tallest(&mut videos().filter(|(_, c)| c.compatible)).or(tallest(&mut videos()))
+        }
+        "audio" | "sound" => loudest(&mut sounds()),
+        "mp3" | "m4a" | "opus" | "flac" => loudest(&mut sounds().filter(|(_, c)| c.ext == q)),
+        _ => {
+            let Some(max) = q.trim_end_matches('p').parse::<u32>().ok() else {
+                return Err(format!(
+                    "Unknown quality {q:?}: use best, compatible, audio, mp3, or a height such \
+                     as 720."
+                ));
+            };
+            tallest(&mut videos().filter(|(_, c)| c.height.is_some_and(|h| h <= max))).or_else(
+                // None that low: the lowest there is.
+                || {
+                    videos()
+                        .min_by_key(|(_, c)| c.height.unwrap_or(u32::MAX))
+                        .map(|(i, _)| i)
+                },
+            )
+        }
+    };
+    // A page with only sound, or only a file of no known height: what there is.
+    found
+        .or_else(|| {
+            (q.is_empty() || q == "best")
+                .then(|| tallest(&mut indexed()))
+                .flatten()
+        })
+        .ok_or_else(|| format!("The page has no choice for {q:?}; look_up_video lists them."))
+}
+
 /// What the app adds (`mdm_engine::supported`, and magnet links for Add torrent).
 fn addable(url: &str) -> bool {
     if url
@@ -549,5 +944,149 @@ mod tests {
         assert!(!addable("file:///etc/passwd"));
         assert!(!addable("javascript:alert(1)"));
         assert!(!addable("example.com/a.zip"));
+    }
+
+    fn choice(height: Option<u32>, audio: bool, compatible: bool, ext: &str) -> VideoChoice {
+        VideoChoice {
+            label: format!("{height:?} {ext}"),
+            ext: ext.into(),
+            height,
+            audio,
+            compatible,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn picks_the_quality_asked_for() {
+        let choices = [
+            choice(Some(2160), false, false, "webm"),
+            choice(Some(1080), false, true, "mp4"),
+            choice(Some(1080), false, false, "webm"),
+            choice(Some(720), false, true, "mp4"),
+            choice(Some(360), false, true, "mp4"),
+            VideoChoice {
+                kbps: Some(128),
+                ..choice(None, true, false, "mp3")
+            },
+            VideoChoice {
+                kbps: Some(160),
+                original: true,
+                ..choice(None, true, false, "opus")
+            },
+        ];
+        let pick = |q: Option<&str>| pick_choice(&choices, q);
+        assert_eq!(pick(None), Ok(0));
+        assert_eq!(pick(Some("Best")), Ok(0));
+        assert_eq!(pick(Some("compatible")), Ok(1));
+        assert_eq!(
+            pick(Some("1080p")),
+            Ok(1),
+            "the compatible one of two 1080p"
+        );
+        assert_eq!(pick(Some("1000")), Ok(3));
+        assert_eq!(pick(Some("144")), Ok(4), "none that low: the lowest");
+        assert_eq!(pick(Some("audio")), Ok(6), "the site's own sound");
+        assert_eq!(pick(Some("mp3")), Ok(5));
+        assert!(pick(Some("flac")).unwrap_err().contains("no choice"));
+        assert!(pick(Some("huge")).unwrap_err().contains("Unknown quality"));
+        // Only sound on the page: best is what there is.
+        assert_eq!(pick_choice(&choices[5..], None), Ok(0));
+    }
+
+    #[test]
+    fn starts_the_app_once_when_none_runs() {
+        use std::cell::Cell;
+        let cmd = Command::default();
+        let asked = Cell::new(0);
+        let started = Cell::new(0);
+        let asked = &asked;
+        let up_after = |n: u32| {
+            move |_: &Command| {
+                asked.set(asked.get() + 1);
+                if asked.get() > n {
+                    Ok("ok".to_owned())
+                } else {
+                    Err(SendError::NotRunning("no channel".into()))
+                }
+            }
+        };
+        let start = || {
+            started.set(started.get() + 1);
+            Ok(None)
+        };
+        let wait = Duration::from_secs(5);
+        let pause = Duration::from_millis(1);
+        // Running: asked once, nothing started.
+        assert_eq!(
+            ask_or_start(&cmd, &up_after(0), &start, wait, pause),
+            Ok("ok".into())
+        );
+        assert_eq!((asked.get(), started.get()), (1, 0));
+        // Not running: started once, asked until it answers (the first ask, two questions
+        // unanswered, the third answered), then the request once.
+        asked.set(0);
+        assert_eq!(
+            ask_or_start(&cmd, &up_after(3), &start, wait, pause),
+            Ok("ok".into())
+        );
+        assert_eq!((asked.get(), started.get()), (5, 1));
+        // It never comes up.
+        let never = |_: &Command| Err(SendError::NotRunning("no channel".into()));
+        let e = ask_or_start(&cmd, &never, &start, Duration::ZERO, pause).unwrap_err();
+        assert!(e.contains("didn't answer"), "{e}");
+        // Starting it is off, or it can't be: said, nothing waited for.
+        let off = || Err("starting it is turned off".to_owned());
+        // It quits at once: not waited for the whole time.
+        #[cfg(unix)]
+        {
+            let quits = || {
+                std::process::Command::new("true")
+                    .spawn()
+                    .map(Some)
+                    .map_err(|e| e.to_string())
+            };
+            let at = Instant::now();
+            let e = ask_or_start(&cmd, &never, &quits, Duration::from_secs(4), pause).unwrap_err();
+            assert!(e.contains("quit"), "{e}");
+            assert!(at.elapsed() < Duration::from_secs(3));
+        }
+        let e = ask_or_start(&cmd, &never, &off, wait, pause).unwrap_err();
+        assert!(e.contains("turned off"), "{e}");
+        // A running app that refused: not started again.
+        started.set(0);
+        let refused = |_: &Command| Err(SendError::Refused("too-large".into()));
+        assert!(ask_or_start(&cmd, &refused, &start, wait, pause).is_err());
+        assert_eq!(started.get(), 0);
+    }
+
+    #[test]
+    fn says_what_became_of_a_look_up() {
+        let failed = |reason: &str| VideoLookupAnswer::failed(reason, Some("HTTP 403".into()));
+        assert!(
+            lookup_outcome(failed(lookup::NO_YTDLP))
+                .unwrap_err()
+                .contains("yt-dlp")
+        );
+        assert!(
+            lookup_outcome(failed(lookup::ERROR))
+                .unwrap_err()
+                .contains("HTTP 403")
+        );
+        let of = |s: &str| lookup_outcome(VideoLookupAnswer::of(s)).unwrap_err();
+        assert!(of(lookup::LIST).contains("playlist"));
+        assert!(of(lookup::USE_WINDOW).contains("--headless"));
+        assert!(of(lookup::GONE).contains("again"));
+        // Ready without choices is nothing to download.
+        assert_eq!(of(lookup::READY), NOTHING_FOUND);
+        let read = read_lookup(r#"{"state":"ready","choices":[{"label":"\u2066MP4\u2069 720p"}]}"#);
+        assert_eq!(read.unwrap().choices[0].label, "MP4 720p");
+        let pending = VideoLookupAnswer::pending("t1");
+        assert_eq!(lookup_outcome(pending.clone()), Ok(pending.clone()));
+        let summary: Value = serde_json::from_str(&lookup_summary(&pending)).unwrap();
+        assert_eq!(
+            (summary["state"].as_str(), summary["token"].as_str()),
+            (Some("pending"), Some("t1"))
+        );
     }
 }

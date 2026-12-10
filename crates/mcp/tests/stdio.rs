@@ -42,6 +42,18 @@ fn fake_app(dir: &std::path::Path, api_on: bool) -> Arc<Mutex<Vec<Value>>> {
                     { "key": "Compressed", "name": "Compressed" },
                 ] })
                 .to_string()
+            } else if req["video_lookup"].is_object() {
+                // Still looking: the next poll has it.
+                json!({ "state": "pending", "token": "look1" }).to_string()
+            } else if req["video_poll"] == "look1" {
+                json!({ "state": "ready", "token": "look1", "title": "A talk", "choices": [
+                    { "label": "1080p webm", "ext": "webm", "size": 900, "audio": false, "height": 1080 },
+                    { "label": "720p mp4", "ext": "mp4", "size": 500, "audio": false, "height": 720, "compatible": true },
+                    { "label": "MP3", "ext": "mp3", "size": 50, "audio": true },
+                ] })
+                .to_string()
+            } else if req["video_pick"].is_object() {
+                json!({ "state": "started" }).to_string()
             } else if req["action"].is_string() {
                 json!({ "done": req["ids"], "skipped": [] }).to_string()
             } else {
@@ -65,6 +77,8 @@ impl Mcp {
     fn start(data: &std::path::Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_misterdownloadmanager-mcp"))
             .env("MDM_DATA_DIR", data)
+            // Never the real app beside the test's program: these talk to a stand-in.
+            .env("MDM_MCP_START", "off")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -147,7 +161,9 @@ fn an_assistant_lists_adds_and_acts_through_the_app() {
         names,
         [
             "add_download",
+            "download_video",
             "list_downloads",
+            "look_up_video",
             "pause_downloads",
             "remove_downloads",
             "resume_downloads",
@@ -257,6 +273,52 @@ fn an_assistant_lists_adds_and_acts_through_the_app() {
             .any(|r| r["action"] == "stop_queue" && r["queue"] == "Night")
     );
     assert!(seen.iter().all(|r| r["token"] == "secret"));
+}
+
+#[test]
+fn an_assistant_downloads_a_video_from_a_page() {
+    let data = tempfile::tempdir().unwrap();
+    // The quality menu answers with the automation API off, as the browser's does.
+    let seen = fake_app(data.path(), false);
+    let mut mcp = Mcp::start(data.path());
+
+    let (text, err) = mcp.call(
+        "look_up_video",
+        json!({ "url": "https://videos.test/watch?v=1" }),
+    );
+    assert!(!err, "{text}");
+    let found: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(found["title"], "A talk");
+    assert_eq!(found["choices"][1]["choice"], 1);
+
+    let (text, err) = mcp.call(
+        "download_video",
+        json!({ "url": "https://videos.test/watch?v=1", "quality": "compatible" }),
+    );
+    assert!(
+        !err && text.contains("Downloading A talk (720p mp4)"),
+        "{text}"
+    );
+    let (text, err) = mcp.call("download_video", json!({ "token": "look1", "choice": 2 }));
+    assert!(!err && text.contains("(MP3)"), "{text}");
+    let (text, err) = mcp.call("download_video", json!({ "token": "look1", "choice": 7 }));
+    assert!(err && text.contains("no choice 7"), "{text}");
+    let (text, err) = mcp.call("download_video", json!({ "url": "file:///etc/passwd" }));
+    assert!(err && text.contains("isn't a web page"), "{text}");
+
+    let seen = seen.lock().unwrap();
+    let picks: Vec<&Value> = seen
+        .iter()
+        .filter(|r| r["video_pick"].is_object())
+        .collect();
+    assert_eq!(picks.len(), 2);
+    assert_eq!(picks[0]["video_pick"]["choice"], 1);
+    assert_eq!(picks[0]["silent"], true, "no Download video window");
+    assert_eq!(picks[1]["video_pick"]["choice"], 2);
+    assert_eq!(
+        seen.iter().find(|r| r["video_lookup"].is_object()).unwrap()["video_lookup"]["address"],
+        "https://videos.test/watch?v=1"
+    );
 }
 
 #[test]
