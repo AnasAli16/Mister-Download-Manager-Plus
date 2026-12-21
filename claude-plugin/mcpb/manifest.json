@@ -1,0 +1,65 @@
+{
+  "manifest_version": "0.3",
+  "name": "mister-download-manager",
+  "display_name": "Mister Download Manager",
+  "version": "0.6.0",
+  "description": "Download files, links in bulk and videos with Mister Download Manager, and control its downloads.",
+  "long_description": "Lets Claude use Mister Download Manager on this computer: download files, many links at once, videos and their sound from YouTube, TikTok, Instagram, Facebook and X; follow, pause, resume, remove and re-download downloads; run queues; scan downloads for viruses with Microsoft Defender; open finished files; change speed limits and other settings. Needs Mister Download Manager Plus installed; listing and controlling downloads also needs its automation API turned on once (misterdownloadmanager-cli api on).",
+  "author": {
+    "name": "Mister Download Manager Plus",
+    "url": "https://github.com/AnasAli16/Mister-Download-Manager-Plus"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AnasAli16/Mister-Download-Manager-Plus"
+  },
+  "homepage": "https://github.com/AnasAli16/Mister-Download-Manager-Plus",
+  "documentation": "https://github.com/AnasAli16/Mister-Download-Manager-Plus/blob/main/claude-plugin/README.md",
+  "license": "GPL-3.0-or-later",
+  "icon": "icon.png",
+  "keywords": ["download", "video", "youtube", "download manager"],
+  "server": {
+    "type": "node",
+    "entry_point": "server/launch.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/launch.js"],
+      "env": {
+        "MDM_MCP_PATH": "${user_config.mcp_path}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "list_downloads", "description": "Lists the downloads: status, size, progress, speed, errors, virus scan" },
+    { "name": "add_download", "description": "Adds a file's address (http, https, ftp, magnet) and starts or queues it" },
+    { "name": "add_downloads", "description": "Adds many addresses at once" },
+    { "name": "look_up_video", "description": "Lists a web page's video qualities" },
+    { "name": "download_video", "description": "Downloads a page's video or its sound (YouTube, TikTok, Instagram, Facebook, X...)" },
+    { "name": "download_videos", "description": "Downloads several pages' videos at once" },
+    { "name": "pause_downloads", "description": "Pauses downloads" },
+    { "name": "resume_downloads", "description": "Starts or resumes downloads" },
+    { "name": "remove_downloads", "description": "Removes downloads from the list, optionally deleting their files" },
+    { "name": "redownload_downloads", "description": "Downloads files again from the start" },
+    { "name": "clear_completed", "description": "Takes finished downloads off the list" },
+    { "name": "start_queue", "description": "Starts a download queue" },
+    { "name": "stop_queue", "description": "Stops a download queue" },
+    { "name": "scan_for_viruses", "description": "Scans finished downloads with Microsoft Defender" },
+    { "name": "open_download", "description": "Opens a finished file, shows it in its folder, or copies it" },
+    { "name": "get_settings", "description": "Reads speed limits, connections, virus scanning and the save folders" },
+    { "name": "change_settings", "description": "Changes speed limits, connections, virus scanning and startup" },
+    { "name": "show_window", "description": "Brings up one of the app's windows for the user" }
+  ],
+  "compatibility": {
+    "platforms": ["win32", "darwin", "linux"],
+    "runtimes": { "node": ">=16.0.0" }
+  },
+  "user_config": {
+    "mcp_path": {
+      "type": "string",
+      "title": "MDM server path (optional)",
+      "description": "Leave empty: Mister Download Manager is found by itself. Only for an unusual install or a portable copy: the path of misterdownloadmanager-mcp.exe, or its folder.",
+      "required": false,
+      "default": ""
+    }
+  }
+}

@@ -359,7 +359,7 @@ impl App {
     }
 
     /// The most connections a download may have (Options → Connection).
-    fn aria2_max_connections(&self) -> u32 {
+    pub(crate) fn aria2_max_connections(&self) -> u32 {
         if self.settings.many_connections {
             mdm_engine::download::MAX_CONNECTIONS_UNLOCKED
         } else {
@@ -432,6 +432,7 @@ impl App {
                 slot,
                 category: None,
                 queue: None,
+                start: false,
                 from_magnet,
                 dir: a.dir.clone(),
                 group: None,

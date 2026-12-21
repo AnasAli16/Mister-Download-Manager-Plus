@@ -1,0 +1,3 @@
+### Added
+
+- MDM Plus: **a plugin for Claude**. Added to Claude Code (`/plugin marketplace add AnasAli16/Mister-Download-Manager-Plus`, then `/plugin install mister-download-manager@mister-download-manager-plus`) or to Claude Desktop (double-click `mister-download-manager.mcpb`), it lets Claude use MDM on your computer, and teaches it how: files, many links at once, videos and their sound, following and controlling downloads, queues, virus scans and settings. It starts the MCP server installed with MDM, so it always matches your MDM; it finds MDM by itself (or set its path for a portable copy), and says how to install MDM when it isn't there. Guide: [claude-plugin/README.md](claude-plugin/README.md).

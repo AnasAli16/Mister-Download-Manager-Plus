@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "misterdownloadmanager": {
+      "command": "misterdownloadmanager-mcp"
+    }
+  }
+}

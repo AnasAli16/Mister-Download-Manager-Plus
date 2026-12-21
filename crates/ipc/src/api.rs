@@ -225,6 +225,11 @@ pub struct DownloadInfo {
     /// The browser popup's list (#1496): its file type icon, a key of [`RecentAnswer::icons`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// MDM Plus: its virus scan by Microsoft Defender this run (`query: "list"` only):
+    /// `scanning`, `clean`, `threats: <names>` or `not scanned: <why>`. Null: not scanned since
+    /// MDM started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<String>,
 }
 
 /// The statuses [`DownloadInfo::status`] takes.
@@ -464,6 +469,70 @@ pub struct ErrorAnswer {
 /// [`ErrorAnswer::code`] while the API is off.
 pub const API_OFF: &str = "api-off";
 
+/// MDM Plus: `query: "settings"`'s answer, and `settings`' (a change) once made: the options an
+/// assistant may read and change (AI assistants, docs/ai-assistants.md), and the folder each
+/// category's downloads go to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SettingsAnswer {
+    /// The Speed Limiter is on: no download goes faster than `speed_limit_kb`.
+    pub speed_limit_on: bool,
+    /// The Speed Limiter's top speed for one download, in KB per second.
+    pub speed_limit_kb: u64,
+    /// One limit for all downloads together is on.
+    pub global_limit_on: bool,
+    /// That limit, in KB per second.
+    pub global_limit_kb: u64,
+    /// Connections a new download opens at most (Options → Connection).
+    pub max_connections: u32,
+    /// The most `max_connections` may be.
+    pub max_connections_limit: u32,
+    /// Microsoft Defender scans each download when it finishes.
+    pub scan_downloads: bool,
+    /// Microsoft Defender can be used on this computer (Windows only).
+    pub scan_available: bool,
+    /// The "Download complete" window shows when a download finishes.
+    pub show_complete: bool,
+    /// MDM starts when the user signs in to the computer.
+    pub launch_on_startup: bool,
+    /// The folder each category's new downloads are saved to.
+    pub folders: Vec<CategoryFolder>,
+}
+
+/// A category ([`CategoryInfo::key`]) and the folder its downloads are saved to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CategoryFolder {
+    pub category: String,
+    pub folder: String,
+}
+
+/// MDM Plus: `settings`, a change to [`SettingsAnswer`]'s options; those left out stay as they
+/// are. Answered with the settings as they are then, or an [`ErrorAnswer`] (`bad-request`) for a
+/// value out of range, nothing changed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SettingsChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_limit_on: Option<bool>,
+    /// KB per second, 1 or more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_limit_kb: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global_limit_on: Option<bool>,
+    /// KB per second, 1 or more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global_limit_kb: Option<u64>,
+    /// 1 to [`SettingsAnswer::max_connections_limit`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_connections: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan_downloads: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_complete: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch_on_startup: Option<bool>,
+}
+
 /// The browser's quality menu (`video_lookup`, `video_poll`, `video_pick`): where a look-up is,
 /// or what became of a choice. Answered whatever the automation API's switch (the browser's
 /// host asks, not a program).
@@ -576,6 +645,11 @@ pub struct VideoChoice {
     /// app older than the field.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The picture alone, without its sound (#1735: "Video only, no sound"), in its own file
+    /// (`ext`). Sent only to a menu that asked for them ([`crate::VideoLookup::silent`]), after
+    /// every other choice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
 }
 
 /// [`VideoLookupAnswer::state`]'s values, and [`VideoLookupAnswer::reason`]'s.
@@ -674,6 +748,7 @@ pub fn schema() -> serde_json::Value {
     let _ = generator.subschema_for::<VideoLookupAnswer>();
     let _ = generator.subschema_for::<RecentAnswer>();
     let _ = generator.subschema_for::<RecentActAnswer>();
+    let _ = generator.subschema_for::<SettingsAnswer>();
     let defs = generator.take_definitions(true);
     serde_json::json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",

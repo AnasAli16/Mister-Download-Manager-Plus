@@ -32,6 +32,12 @@
 #ifndef Bin
   #define Bin Root + "\target\x86_64-pc-windows-msvc\release"
 #endif
+; MDM's own ffmpeg for the processor (#2350): the zip tools/release/ffmpeg-builds.txt names, as
+; build.ps1 downloaded and checked it (/DFfmpeg=...). MDM places it as its own copy at its first
+; start (crates/tools/src/ffmpeg.rs BUNDLED); the uninstaller removes it with the programs.
+#ifndef Ffmpeg
+  #error Ffmpeg is not set: build with tools/installer/build.ps1 (it downloads the build)
+#endif
 
 [Setup]
 ; Never change AppId: upgrades and the uninstaller find the installation by it.
@@ -91,6 +97,9 @@ OutputBaseFilename=MisterDownloadManager-{#AppVersion}-setup-{#Arch}
 Compression=lzma2/ultra64
 SolidCompression=yes
 ChangesAssociations=yes
+; The install folder joins the PATH ([Code] AddToPath), so Claude's plugin (claude-plugin/.mcp.json)
+; and a terminal find misterdownloadmanager-mcp and -cli by name.
+ChangesEnvironment=yes
 ; A running MDM is asked to quit by [Code] (it holds the mutex MisterDownloadManager.Running);
 ; AppMutex isn't used because it would refuse to start before that. Restart Manager is the
 ; fallback for anything else holding the files (a browser running the host).
@@ -170,6 +179,8 @@ Source: "{#Root}\target\extension\chromium\*"; DestDir: "{app}\extension\chromiu
 Source: "{#Root}\target\extension\mdm-firefox.xpi"; DestDir: "{app}\extension"; Flags: ignoreversion
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; DestName: "ATTRIBUTION.txt"; Flags: ignoreversion
+; Not signed here: mdm-ffmpeg's file, byte for byte the one the signed list names.
+Source: "{#Ffmpeg}"; DestDir: "{app}\ffmpeg"; DestName: "ffmpeg.zip"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -223,6 +234,9 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:Launch}"; Flags: nowait postinsta
 Filename: "{app}\{#AppExe}"; Parameters: "/updated"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 [UninstallRun]
+; Torrents and Windows Firewall (#1663): this program's inbound rules, if Allow added them. Asks
+; for elevation only when a rule is there and the uninstaller isn't elevated already.
+Filename: "{app}\{#AppExe}"; Parameters: "--firewall-remove"; Flags: runhidden waituntilterminated; RunOnceId: "FirewallRule"
 Filename: "{app}\{#HostExe}"; Parameters: "--unregister"; Flags: runhidden; RunOnceId: "UnregisterUser"; Check: not IsAdminInstallMode
 Filename: "{app}\{#HostExe}"; Parameters: "--unregister --all-users"; Flags: runhidden; RunOnceId: "UnregisterAll"; Check: IsAdminInstallMode
 
@@ -239,7 +253,31 @@ begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
-{ Ask a running MDM to save and quit, and wait up to 15 s for it. }
+{ Whether a process runs Exe. MDM's crash monitor is a second process from the same exe
+  (crash.rs) and holds no mutex, so the main app can be gone while it still runs the file. }
+function ExeRunning(Exe: String): Boolean;
+var
+  Locator, Services, Processes: Variant;
+  Path: String;
+begin
+  Result := False;
+  Path := Exe;
+  { WQL takes a backslash and a quote doubled. }
+  StringChangeEx(Path, '\', '\\', True);
+  StringChangeEx(Path, '''', '''''', True);
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Services := Locator.ConnectServer('.', 'root\cimv2');
+    Processes := Services.ExecQuery(
+      'SELECT ExecutablePath FROM Win32_Process WHERE ExecutablePath = ''' + Path + '''');
+    Result := Processes.Count > 0;
+  except
+    Log(Format('ExeRunning: %s: %s', [Exe, GetExceptionMessage]));
+  end;
+end;
+
+{ Ask a running MDM to save and quit and wait up to 15 s for it (by its mutex); then up to 15 s
+  more for any process still running the exe, its crash monitor included. }
 procedure ExitRunningApp(Exe: String);
 var
   Code, Waited: Integer;
@@ -253,6 +291,13 @@ begin
       Sleep(250);
       Waited := Waited + 250;
     end;
+  end;
+  { The crash monitor leaves up to about 10 s after the app (crashui.rs): its own 15 s. }
+  Waited := 0;
+  while FileExists(Exe) and (Waited < 15000) and ExeRunning(Exe) do
+  begin
+    Sleep(250);
+    Waited := Waited + 250;
   end;
 end;
 
@@ -531,10 +576,106 @@ begin
   until not Again;
 end;
 
+{ ---- The install folder on the PATH ----
+
+  The user's PATH (HKCU\Environment) for a per-user install, everyone's for an all-users one:
+  Claude's plugin starts misterdownloadmanager-mcp by name. Added once, removed on uninstall. }
+const
+  SystemEnvKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+
+function PathRoot: Integer;
+begin
+  if IsAdminInstallMode then Result := HKLM else Result := HKCU;
+end;
+
+function PathKey: String;
+begin
+  if IsAdminInstallMode then Result := SystemEnvKey else Result := 'Environment';
+end;
+
+{ Where Dir is in the ;-separated List (1-based), 0 when it isn't; case and a final \ ignored. }
+function PathIndexOf(List, Dir: String): Integer;
+var
+  Rest, Item: String;
+  N, P: Integer;
+begin
+  Result := 0;
+  Dir := Lowercase(RemoveBackslashUnlessRoot(Dir));
+  Rest := List;
+  N := 0;
+  while Rest <> '' do
+  begin
+    P := Pos(';', Rest);
+    if P = 0 then
+    begin
+      Item := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Item := Copy(Rest, 1, P - 1);
+      Delete(Rest, 1, P);
+    end;
+    N := N + 1;
+    if Lowercase(RemoveBackslashUnlessRoot(Trim(Item))) = Dir then
+    begin
+      Result := N;
+      Exit;
+    end;
+  end;
+end;
+
+procedure AddToPath(Dir: String);
+var
+  Value: String;
+begin
+  if not RegQueryStringValue(PathRoot, PathKey, 'Path', Value) then Value := '';
+  if PathIndexOf(Value, Dir) > 0 then Exit;
+  if (Value <> '') and (Copy(Value, Length(Value), 1) <> ';') then Value := Value + ';';
+  if RegWriteExpandStringValue(PathRoot, PathKey, 'Path', Value + Dir) then
+    Log('PATH: added ' + Dir)
+  else
+    Log('PATH: could not add ' + Dir);
+end;
+
+procedure RemoveFromPath(Dir: String);
+var
+  Value, Kept, Item: String;
+  P: Integer;
+begin
+  if not RegQueryStringValue(PathRoot, PathKey, 'Path', Value) then Exit;
+  if PathIndexOf(Value, Dir) = 0 then Exit;
+  Kept := '';
+  while Value <> '' do
+  begin
+    P := Pos(';', Value);
+    if P = 0 then
+    begin
+      Item := Value;
+      Value := '';
+    end
+    else
+    begin
+      Item := Copy(Value, 1, P - 1);
+      Delete(Value, 1, P);
+    end;
+    if (Trim(Item) <> '') and (PathIndexOf(Item, Dir) = 0) then
+    begin
+      if Kept <> '' then Kept := Kept + ';';
+      Kept := Kept + Item;
+    end;
+  end;
+  RegWriteExpandStringValue(PathRoot, PathKey, 'Path', Kept);
+  Log('PATH: removed ' + Dir);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
+  begin
+    AddToPath(ExpandConstant('{app}'));
     CheckMdmCanRun;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -553,6 +694,7 @@ begin
     if RegQueryStringValue(HKCU, 'Software\RegisteredApplications', '{#AppName}', Value) and (CompareText(Value, 'Software\MisterDownloadManager\Capabilities') = 0) then
       RegDeleteValue(HKCU, 'Software\RegisteredApplications', '{#AppName}');
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\MisterDownloadManager\Capabilities');
+    RemoveFromPath(ExpandConstant('{app}'));
     if RegQueryStringValue(HKCU, 'Software\Classes\MisterDownloadManager.Magnet\shell\open\command', '', Value) and (Pos(Lowercase(ExpandConstant('{app}\{#AppExe}')), Lowercase(Value)) > 0) then
       RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\MisterDownloadManager.Magnet');
     RemoveData := False;

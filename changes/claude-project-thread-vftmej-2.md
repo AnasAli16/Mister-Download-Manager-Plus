@@ -1,0 +1,3 @@
+### Added
+
+- MDM Plus: AI assistants (MCP) can do more: `add_downloads` adds many links at once, `scan_for_viruses` has Microsoft Defender scan finished downloads and reports what it found, `open_download` opens a finished file or shows it in its folder, `redownload_downloads` downloads files again, `clear_completed` takes finished downloads off the list, `get_settings` and `change_settings` read and change the speed limits, connections, virus scanning, the Download complete window and starting with the computer, and `show_window` brings up one of MDM's windows. `list_downloads` says how each download's virus scan went. The automation API has them too: the `scan` action, `query: "settings"` and `settings`.

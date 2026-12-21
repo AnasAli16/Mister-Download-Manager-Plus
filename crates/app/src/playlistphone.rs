@@ -108,6 +108,8 @@ impl PlaylistView {
                 && let Some(l) = self.listing.take()
             {
                 l.cancel();
+                // Links pasted together: the ones not listed yet aren't either.
+                self.pending.clear();
                 self.more = self.entries.len() < mdm_tools::playlist::MAX_ENTRIES
                     && (self.paged || self.short());
             }

@@ -60,6 +60,10 @@ pub enum PopUp {
     ArchiveTested,
     /// A damaged archive.
     ArchiveDamaged,
+    /// Microsoft Defender found a threat in a download (avscan.rs).
+    VirusFound,
+    /// Scan for viruses' outcome, when it found nothing or couldn't scan.
+    VirusScanned,
     /// An archive asks for its password.
     ArchivePassword,
     /// An archive needs 7-Zip.

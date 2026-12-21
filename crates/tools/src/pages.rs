@@ -45,7 +45,11 @@ pub fn is_video_page(url: &Url) -> bool {
         "twitch.tv" => matches!(segs.as_slice(), ["videos", _] | [_, "clip", _]),
         "clips.twitch.tv" => segs.len() == 1,
         "tiktok.com" => matches!(segs.as_slice(), [_, "video", _]),
-        "x.com" | "twitter.com" => matches!(segs.as_slice(), [_, "status", _, ..]),
+        // MDM Plus: a post's picture (`/status/<id>/photo/1`) is a gallery's (`is_gallery_page`).
+        "x.com" | "twitter.com" => {
+            matches!(segs.as_slice(), [_, "status", _, ..])
+                && !matches!(segs.as_slice(), [_, "status", _, "photo", ..])
+        }
         "instagram.com" => matches!(segs.as_slice(), ["reel" | "reels" | "p" | "tv", _, ..]),
         "facebook.com" => {
             (path == "/watch" || path == "/watch/") && query("v")
@@ -137,8 +141,57 @@ pub fn is_gallery_page(url: &Url) -> bool {
         "gelbooru.com" => query("tags"),
         h if h.ends_with(".tumblr.com") => true,
         "bsky.app" => matches!(segs.as_slice(), ["profile", _, ..]),
+        // MDM Plus: a social post's pictures, where the address itself says pictures: X's
+        // `/status/<id>/photo/<n>`, Reddit's `/gallery/<id>`, a TikTok photo post, a Facebook
+        // photo. (An Instagram post or an X post may hold a video or pictures: Download video
+        // looks those up, and offers the pictures when it finds no video, `may_have_pictures`.)
+        "x.com" | "twitter.com" | "mobile.x.com" | "mobile.twitter.com" => {
+            matches!(segs.as_slice(), [_, "status", _, "photo", ..])
+        }
+        "reddit.com" | "old.reddit.com" => matches!(segs.as_slice(), ["gallery", _]),
+        "tiktok.com" => matches!(segs.as_slice(), [_, "photo", _]),
+        "facebook.com" | "m.facebook.com" => {
+            (matches!(segs.as_slice(), ["photo" | "photo.php"]) && query("fbid"))
+                || matches!(segs.as_slice(), [_, "photos", _, ..])
+        }
         _ => false,
     }
+}
+
+/// MDM Plus: whether `url` is a page on a site whose posts may hold pictures rather than a
+/// video, which gallery-dl downloads: a gallery's page (`is_gallery_page`), or a post on
+/// Instagram, X, Facebook, TikTok, Reddit, Threads, Pinterest, Tumblr or Bluesky. Download video
+/// offers "Download pictures" for these when its look-up finds no video.
+pub fn may_have_pictures(url: &Url) -> bool {
+    if is_gallery_page(url) {
+        return true;
+    }
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let host = host
+        .strip_prefix("www.")
+        .or_else(|| host.strip_prefix("m."))
+        .or_else(|| host.strip_prefix("mobile."))
+        .unwrap_or(&host);
+    matches!(
+        host,
+        "instagram.com"
+            | "x.com"
+            | "twitter.com"
+            | "facebook.com"
+            | "tiktok.com"
+            | "reddit.com"
+            | "old.reddit.com"
+            | "threads.net"
+            | "threads.com"
+            | "pinterest.com"
+            | "bsky.app"
+    ) || host.ends_with(".tumblr.com")
 }
 
 #[cfg(test)]
@@ -187,6 +240,40 @@ mod tests {
         ));
         assert!(!gallery("https://www.youtube.com/watch?v=Tg6byXUo8RU"));
         assert!(!gallery("ftp://commons.wikimedia.org/wiki/Category:Birds"));
+    }
+
+    /// MDM Plus: a social post's pictures go to Download a gallery, its video to Download video.
+    #[test]
+    fn social_pictures_are_gallery_pages() {
+        let x_photo = "https://x.com/someone/status/1800000000000000000/photo/1";
+        assert!(gallery(x_photo));
+        assert!(!page(x_photo));
+        assert!(gallery("https://twitter.com/someone/status/18/photo/2"));
+        assert!(gallery("https://www.reddit.com/gallery/abc123"));
+        assert!(gallery(
+            "https://www.tiktok.com/@someone/photo/7300000000000000000"
+        ));
+        assert!(gallery("https://www.facebook.com/photo/?fbid=123456"));
+        assert!(gallery("https://www.facebook.com/someone/photos/a.1/2/"));
+        // A post that may be a video stays Download video's.
+        assert!(!gallery("https://x.com/someone/status/1800000000000000000"));
+        assert!(page("https://x.com/someone/status/1800000000000000000"));
+        assert!(!gallery("https://www.instagram.com/p/Cabc123/"));
+        assert!(!gallery("https://www.facebook.com/photo/"));
+    }
+
+    #[test]
+    fn posts_that_may_hold_pictures() {
+        let pics = |s: &str| may_have_pictures(&s.parse().unwrap());
+        assert!(pics("https://www.instagram.com/p/Cabc123/"));
+        assert!(pics("https://x.com/someone/status/1800000000000000000"));
+        assert!(pics("https://m.facebook.com/someone/posts/1"));
+        assert!(pics("https://www.threads.net/@someone/post/abc"));
+        assert!(pics("https://someone.tumblr.com/post/1"));
+        assert!(pics("https://commons.wikimedia.org/wiki/Category:Birds"));
+        assert!(!pics("https://www.youtube.com/watch?v=Tg6byXUo8RU"));
+        assert!(!pics("https://vimeo.com/76979871"));
+        assert!(!pics("ftp://instagram.com/p/x"));
     }
 
     #[test]

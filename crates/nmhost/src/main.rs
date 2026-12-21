@@ -285,6 +285,8 @@ struct LookupAsk {
     title: Option<String>,
     referrer: Option<String>,
     store_id: Option<String>,
+    /// The menu lists the picture without its sound too (#1735).
+    silent: bool,
 }
 
 /// The quality menu: how is the look-up of `token` going?
@@ -827,6 +829,7 @@ fn menu_command(
                     address: src.unwrap_or_else(|| l.page.clone()),
                     title,
                     store_id: store(&l.store_id),
+                    silent: l.silent,
                 }),
                 // The page it was picked on (#607): a stream's address is often signed for each
                 // load of it, so the app knows the same video picked again by its page.
@@ -1363,7 +1366,7 @@ fn deliver(cmd: &mdm_ipc::Command) -> Result<(), Undelivered> {
                 Undelivered::NotRunning(format!("cannot start {}: {e}", bundle.display()))
             })?
     } else {
-        start_detached(&app)
+        mdm_ipc::start_hidden(&app)
             .map_err(|e| Undelivered::NotRunning(format!("cannot start {}: {e}", app.display())))?
     };
     #[cfg(windows)]
@@ -1388,42 +1391,6 @@ fn deliver(cmd: &mdm_ipc::Command) -> Result<(), Undelivered> {
     Err(Undelivered::NotRunning(
         "Mister Download Manager did not start".into(),
     ))
-}
-
-/// Start the app outside the browser's reach: browsers end a host's whole process tree (on
-/// Windows a job object, elsewhere its process group) once it has answered, which would end an
-/// app this host started along with it (MDN, "Native messaging": closing the native app).
-/// Started in the notification area / minimized (#226, #1333); only the dialog opens.
-fn start_detached(app: &std::path::Path) -> io::Result<std::process::Child> {
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new(app);
-    cmd.arg(mdm_ipc::FROM_HOST);
-    // The browser's message pipes are this host's standard streams: never the app's.
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-        let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-        // Leaving the job is refused when the job doesn't allow it: then without.
-        if let Ok(child) = cmd
-            .creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB)
-            .spawn()
-        {
-            return Ok(child);
-        }
-        cmd.creation_flags(flags);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    cmd.spawn()
 }
 
 fn exe_dir() -> Result<PathBuf, String> {
@@ -2636,6 +2603,7 @@ mod tests {
                 address: "https://cdn.test/v/master.m3u8?sig=1".into(),
                 title: Some("A talk about download managers".into()),
                 store_id: Some("firefox-container-2".into()),
+                silent: false,
             }),
             "the video's own stream, with its page's title"
         );
@@ -2670,7 +2638,15 @@ mod tests {
         assert_eq!(ask.address, "https://videos.test/watch?v=1");
         assert_eq!(ask.title.as_deref(), Some("A talk"));
         assert_eq!(ask.store_id, None);
+        assert!(!ask.silent, "an older extension asks for no picture alone");
         assert_eq!(cmd.referer.as_deref(), Some("https://search.test/"));
+        // #1735: a newer one asks for the picture without its sound too.
+        let silent: Message = serde_json::from_str(
+            r#"{"videoLookup":{"page":"https://videos.test/watch?v=1","silent":true}}"#,
+        )
+        .unwrap();
+        let cmd = menu_command(MenuAsk::Lookup, &silent, &rules, browser(&silent)).unwrap();
+        assert!(cmd.video_lookup.unwrap().silent);
         // A long title is cut.
         let long = Message {
             video_lookup: Some(LookupAsk {

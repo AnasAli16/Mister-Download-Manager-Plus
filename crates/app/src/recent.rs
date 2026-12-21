@@ -49,6 +49,7 @@ pub fn info(i: &Item, remote: bool, exists: Option<bool>) -> DownloadInfo {
         kind: kind(i).map(str::to_owned),
         redownload: i.can_redownload(),
         icon: None,
+        scan: None,
     }
 }
 

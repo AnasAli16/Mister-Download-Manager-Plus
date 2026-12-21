@@ -1,0 +1,22 @@
+{
+  "name": "mister-download-manager",
+  "displayName": "Mister Download Manager",
+  "version": "0.6.0",
+  "description": "Lets Claude use Mister Download Manager on this computer: download files, many links at once, videos and their sound from YouTube, TikTok, Instagram, Facebook and X; follow, pause, resume and remove downloads; run queues; scan downloads for viruses with Microsoft Defender; open finished files; change speed limits and other settings.",
+  "author": {
+    "name": "Mister Download Manager Plus",
+    "url": "https://github.com/AnasAli16/Mister-Download-Manager-Plus"
+  },
+  "homepage": "https://github.com/AnasAli16/Mister-Download-Manager-Plus/blob/main/claude-plugin/README.md",
+  "repository": "https://github.com/AnasAli16/Mister-Download-Manager-Plus",
+  "license": "GPL-3.0-or-later",
+  "icon": "./assets/icon.png",
+  "keywords": [
+    "download",
+    "download-manager",
+    "video",
+    "youtube",
+    "mcp",
+    "windows"
+  ]
+}

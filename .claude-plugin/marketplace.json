@@ -1,0 +1,17 @@
+{
+  "name": "mister-download-manager-plus",
+  "owner": {
+    "name": "Mister Download Manager Plus",
+    "url": "https://github.com/AnasAli16/Mister-Download-Manager-Plus"
+  },
+  "metadata": {
+    "description": "Claude plugins for Mister Download Manager Plus."
+  },
+  "plugins": [
+    {
+      "name": "mister-download-manager",
+      "source": "./claude-plugin",
+      "description": "Lets Claude download files, links in bulk and videos with Mister Download Manager, follow and control downloads, scan them for viruses and change its settings."
+    }
+  ]
+}

@@ -96,6 +96,22 @@
       },
       "type": "object"
     },
+    "CategoryFolder": {
+      "description": "A category ([`CategoryInfo::key`]) and the folder its downloads are saved to.",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "folder"
+      ],
+      "type": "object"
+    },
     "CategoryInfo": {
       "description": "One category of the list.",
       "properties": {
@@ -260,6 +276,13 @@
         "redownload": {
           "description": "It can be downloaded again from the start (Redownload): a file that isn't running.",
           "type": "boolean"
+        },
+        "scan": {
+          "description": "MDM Plus: its virus scan by Microsoft Defender this run (`query: \"list\"` only):\n`scanning`, `clean`, `threats: <names>` or `not scanned: <why>`. Null: not scanned since\nMDM started.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "size": {
           "description": "Its size in bytes; null while unknown.",
@@ -626,11 +649,16 @@
       "properties": {
         "action": {
           "default": null,
-          "description": "Automation API: `\"pause\"`, `\"start\"`, `\"remove\"` (off the list, its file kept) or\n`\"delete\"` (with its file) the downloads `ids`; answered with what was done and skipped.\n`\"start_queue\"` / `\"stop_queue\"` start or stop the queue named `queue`.",
+          "description": "Automation API: `\"pause\"`, `\"start\"`, `\"remove\"` (off the list, its file kept) or\n`\"delete\"` (with its file) the downloads `ids`; answered with what was done and skipped.\n`\"start_queue\"` / `\"stop_queue\"` start or stop the queue named `queue`. `\"scan\"` (MDM Plus)\nhas Microsoft Defender scan finished downloads; the list's `scan` says how it went.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "agent": {
+          "default": false,
+          "description": "MDM Plus: sent by an assistant (the MCP server). The downloads it adds, starts or\ndownloads again open no window of their own: no progress window and no Download\ncomplete; they show in the list and the tray as usual.",
+          "type": "boolean"
         },
         "api": {
           "default": null,
@@ -859,7 +887,7 @@
         },
         "query": {
           "default": null,
-          "description": "Automation API (off by default, beyond IDM): `\"list\"` asks for every download as JSON.",
+          "description": "Automation API (off by default, beyond IDM): `\"list\"` asks for every download as JSON;\n`\"settings\"` (MDM Plus) for the options an assistant may change ([`api::SettingsAnswer`]).",
           "type": [
             "string",
             "null"
@@ -913,6 +941,17 @@
             }
           ],
           "description": "Send to device (#2141, `misterdownloadmanager-cli devices`, `pair-with`, `send`,\n`unpair`; automation API): the MDMs this one sends to, pairing with one, sending\ndownloads to one, unpairing ([`api::DevicesAnswer`])."
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SettingsChange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "MDM Plus (automation API): change some of the options ([`api::SettingsChange`]),\nanswered with them as they are then ([`api::SettingsAnswer`]); `query: \"settings\"` reads\nthem."
         },
         "show": {
           "default": null,
@@ -1131,6 +1170,141 @@
         }
       ]
     },
+    "SettingsAnswer": {
+      "description": "MDM Plus: `query: \"settings\"`'s answer, and `settings`' (a change) once made: the options an\nassistant may read and change (AI assistants, docs/ai-assistants.md), and the folder each\ncategory's downloads go to.",
+      "properties": {
+        "folders": {
+          "default": [],
+          "description": "The folder each category's new downloads are saved to.",
+          "items": {
+            "$ref": "#/$defs/CategoryFolder"
+          },
+          "type": "array"
+        },
+        "global_limit_kb": {
+          "default": 0,
+          "description": "That limit, in KB per second.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "global_limit_on": {
+          "default": false,
+          "description": "One limit for all downloads together is on.",
+          "type": "boolean"
+        },
+        "launch_on_startup": {
+          "default": false,
+          "description": "MDM starts when the user signs in to the computer.",
+          "type": "boolean"
+        },
+        "max_connections": {
+          "default": 0,
+          "description": "Connections a new download opens at most (Options → Connection).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_connections_limit": {
+          "default": 0,
+          "description": "The most `max_connections` may be.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scan_available": {
+          "default": false,
+          "description": "Microsoft Defender can be used on this computer (Windows only).",
+          "type": "boolean"
+        },
+        "scan_downloads": {
+          "default": false,
+          "description": "Microsoft Defender scans each download when it finishes.",
+          "type": "boolean"
+        },
+        "show_complete": {
+          "default": false,
+          "description": "The \"Download complete\" window shows when a download finishes.",
+          "type": "boolean"
+        },
+        "speed_limit_kb": {
+          "default": 0,
+          "description": "The Speed Limiter's top speed for one download, in KB per second.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "speed_limit_on": {
+          "default": false,
+          "description": "The Speed Limiter is on: no download goes faster than `speed_limit_kb`.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SettingsChange": {
+      "description": "MDM Plus: `settings`, a change to [`SettingsAnswer`]'s options; those left out stay as they\nare. Answered with the settings as they are then, or an [`ErrorAnswer`] (`bad-request`) for a\nvalue out of range, nothing changed.",
+      "properties": {
+        "global_limit_kb": {
+          "description": "KB per second, 1 or more.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "global_limit_on": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "launch_on_startup": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "max_connections": {
+          "description": "1 to [`SettingsAnswer::max_connections_limit`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scan_downloads": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "show_complete": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "speed_limit_kb": {
+          "description": "KB per second, 1 or more.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "speed_limit_on": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Skipped": {
       "properties": {
         "id": {
@@ -1227,6 +1401,10 @@
             "null"
           ]
         },
+        "silent": {
+          "description": "The picture alone, without its sound (#1735: \"Video only, no sound\"), in its own file\n(`ext`). Sent only to a menu that asked for them ([`crate::VideoLookup::silent`]), after\nevery other choice.",
+          "type": "boolean"
+        },
         "size": {
           "default": null,
           "description": "Bytes, exact or estimated (`approx`); null when unknown.",
@@ -1247,6 +1425,10 @@
           "default": "",
           "description": "What yt-dlp looks up: the video's own file or its stream's manifest when the page plays\none, else the page.",
           "type": "string"
+        },
+        "silent": {
+          "description": "The asking menu lists the picture without its sound (#1735, \"Video only, no sound\"): its\nlines follow the others in the answer's `choices` ([`api::VideoChoice::silent`]). An older\nextension doesn't ask, and gets the list it always had.",
+          "type": "boolean"
         },
         "store_id": {
           "default": null,

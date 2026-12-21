@@ -1,0 +1,3 @@
+### Added
+
+- **Pictures from a pasted link** (MDM Plus): links pasted in the main window (Ctrl+V) or by Tasks → Add batch download from clipboard that lead to pictures, not files, open Download a gallery (gallery-dl) instead of vanishing from Link grabber as web pages: a gallery (Imgur, Flickr, Pinterest, Wikimedia Commons and the others Add URL already knew), a post's picture on X (`/status/…/photo/1`), a Reddit gallery, a TikTok photo post, a Facebook photo. Several open one after another. A picture's own address is still downloaded as a file. When Download video finds no video on a post that may hold pictures (an Instagram or X post of photos, Facebook, TikTok, Threads, Pinterest, Tumblr, Bluesky), a **Download pictures** button hands the page to Download a gallery.

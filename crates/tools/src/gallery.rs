@@ -92,6 +92,9 @@ pub struct Accepts {
     /// (2026-11-11): 1.27.0 has no `--print`; 1.27.7 to 1.29.0 print `None` for both and download
     /// the files; 1.31.0 prints `None`; 1.32.0 lists them.
     pub print: bool,
+    /// MDM Plus: `--cookies-from-browser` (1.25.0): a signed-in browser's cookies, for the
+    /// sites that show their pictures only to someone signed in ([`browser_store_args`]).
+    pub cookies_from_browser: bool,
 }
 
 impl Accepts {
@@ -105,6 +108,7 @@ impl Accepts {
                 no_input: false,
                 user_agent: false,
                 print: false,
+                cookies_from_browser: false,
             };
         }
         let at_least = |v: &str| release(version).is_none_or(|have| Some(have) >= release(v));
@@ -112,6 +116,7 @@ impl Accepts {
             no_input: at_least("1.27.1"),
             user_agent: at_least("1.24.0"),
             print: at_least("1.32.0"),
+            cookies_from_browser: at_least("1.25.0"),
         }
     }
 }
@@ -482,6 +487,7 @@ impl ByEngine<'_> {
                     server: None,
                     // A gallery's files each have their own: its page stands for them.
                     address: None,
+                    growing: None,
                 });
                 if sh.progress.state == State::Stopped && !cancelled {
                     cancelled = true;
@@ -590,7 +596,17 @@ impl GalleryJob {
         }
         // The browser's cookies and User-Agent (gallery-dl has no Referer option: left out).
         let (theirs, cookies) = browser.args(url)?;
-        let theirs = browser_args(theirs, Accepts::of(&tool.version));
+        let mut theirs = browser_args(theirs, Accepts::of(&tool.version));
+        // MDM Plus: no cookies came with it (a pasted link, Add URL): a social site's pictures
+        // are read with the cookies of the browser chosen in Options → Sites Logins → Cookies
+        // for video sites, as yt-dlp's videos are (`proc::browser_cookie_args`).
+        theirs.extend(browser_store_args(
+            &theirs,
+            url,
+            browser.private,
+            Accepts::of(&tool.version),
+            proc::browser_cookies().as_ref(),
+        ));
         // What the engine sends: the same User-Agent, and the page as the Referer, as a
         // browser showing the gallery would.
         let agent = theirs
@@ -633,11 +649,12 @@ impl GalleryJob {
         let (sh, ch, folder) = (shared.clone(), child.clone(), folder);
         let (cur, helper) = (current.clone(), on_helper.clone());
         let (tool, url) = (tool.clone(), url.to_owned());
-        // MDM's own gallery-dl, held for the whole download (#1544).
-        let hold = crate::autoupdate::Hold::of([tool.exe.as_path()]);
         std::thread::spawn(move || {
             let _cookies = cookies;
-            let _hold = hold;
+            // MDM's own gallery-dl, held for the whole download (#1544): its lock file opened and
+            // locked here, before anything runs, never where the job is started (the window's
+            // thread, which a slow disk or an antivirus held meanwhile).
+            let _hold = crate::autoupdate::Hold::of([tool.exe.as_path()]);
             if let Some(engine) = engine {
                 let by_engine = ByEngine {
                     engine,
@@ -777,6 +794,63 @@ fn browser_args(theirs: Vec<String>, accepts: Accepts) -> Vec<String> {
     out
 }
 
+/// MDM Plus: sites whose posts' pictures gallery-dl reads only for someone signed in (or, for
+/// some, more of them): Instagram, X, Facebook, Threads, TikTok, Pinterest, Reddit, Tumblr,
+/// Pixiv, DeviantArt, Bluesky.
+fn signs_in(url: &str) -> bool {
+    let Some(host) = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+    else {
+        return false;
+    };
+    const SITES: [&str; 13] = [
+        "instagram.com",
+        "x.com",
+        "twitter.com",
+        "facebook.com",
+        "threads.net",
+        "threads.com",
+        "tiktok.com",
+        "pinterest.com",
+        "reddit.com",
+        "tumblr.com",
+        "pixiv.net",
+        "deviantart.com",
+        "bsky.app",
+    ];
+    SITES
+        .iter()
+        .any(|s| host == *s || host.ends_with(&format!(".{s}")))
+}
+
+/// MDM Plus: `--cookies-from-browser BROWSER[:PROFILE]` for gallery-dl, when the run has no
+/// cookies of its own (`theirs`: the browser's, from its add-on), isn't a private window's,
+/// `url` is a site that shows its pictures to someone signed in ([`signs_in`]), a browser is
+/// chosen in Options, and this gallery-dl reads it (it knows no Whale). gallery-dl warns and
+/// goes on without them when the browser's cookies can't be read.
+fn browser_store_args(
+    theirs: &[String],
+    url: &str,
+    private: bool,
+    accepts: Accepts,
+    chosen: Option<&proc::BrowserCookies>,
+) -> Vec<String> {
+    let settled = theirs.iter().any(|a| a == "--cookies");
+    match chosen {
+        Some(c)
+            if !settled
+                && !private
+                && accepts.cookies_from_browser
+                && c.browser != "whale"
+                && signs_in(url) =>
+        {
+            vec!["--cookies-from-browser".into(), c.spec()]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// What one line of gallery-dl's says: a file saved, or one already there.
 #[derive(Debug, PartialEq)]
 enum Line {
@@ -891,6 +965,56 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MDM Plus: a social site's pictures with the chosen browser's cookies, only when nothing
+    /// else signs the run in and the window wasn't private.
+    #[test]
+    fn social_pictures_take_the_chosen_browsers_cookies() {
+        let firefox = proc::BrowserCookies::new("firefox", "").unwrap();
+        let new = Accepts::of("1.30.0");
+        let ig = "https://www.instagram.com/p/Cabc123/";
+        assert_eq!(
+            browser_store_args(&[], ig, false, new, Some(&firefox)),
+            ["--cookies-from-browser", "firefox"]
+        );
+        let with_profile = proc::BrowserCookies::new("chrome", "Profile 1").unwrap();
+        assert_eq!(
+            browser_store_args(
+                &[],
+                "https://x.com/a/status/1/photo/1",
+                false,
+                new,
+                Some(&with_profile)
+            ),
+            ["--cookies-from-browser", "chrome:Profile 1"]
+        );
+        let none: Vec<String> = Vec::new();
+        // The browser's own cookies came, a private window, no browser chosen, an old
+        // gallery-dl, Whale, a site that needs no sign-in: nothing added.
+        let theirs = vec!["--cookies".to_owned(), "c.txt".to_owned()];
+        assert_eq!(
+            browser_store_args(&theirs, ig, false, new, Some(&firefox)),
+            none
+        );
+        assert_eq!(browser_store_args(&[], ig, true, new, Some(&firefox)), none);
+        assert_eq!(browser_store_args(&[], ig, false, new, None), none);
+        assert_eq!(
+            browser_store_args(&[], ig, false, Accepts::of("1.24.0"), Some(&firefox)),
+            none
+        );
+        let whale = proc::BrowserCookies::new("whale", "").unwrap();
+        assert_eq!(browser_store_args(&[], ig, false, new, Some(&whale)), none);
+        assert_eq!(
+            browser_store_args(
+                &[],
+                "https://commons.wikimedia.org/wiki/Category:Birds",
+                false,
+                new,
+                Some(&firefox)
+            ),
+            none
+        );
+    }
 
     /// `text` read as gallery-dl's output is ([`proc::Output`]).
     fn read_text(text: impl Into<Vec<u8>>, shared: &Mutex<Shared>) {
@@ -1210,5 +1334,69 @@ mod tests {
         .unwrap();
         assert_eq!(installed(dir.path()), Some(now));
         assert!(crate::own_ytdlp(dir.path()).is_none(), "not yt-dlp's");
+    }
+
+    /// As a video's (video.rs): a gallery's start (on the app's window thread) never opens or
+    /// locks gallery-dl's lock file; the job's own thread holds it before it runs anything. Here
+    /// a switch holds gallery-dl alone: the start returns all the same, the job runs nothing
+    /// until the switch is done, then goes on.
+    #[test]
+    fn a_start_leaves_the_helpers_lock_to_its_own_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::autoupdate::Tool::GalleryDl.root(&dir.path().join("tools"));
+        let folder = root.join("1.32.19");
+        std::fs::create_dir_all(&folder).unwrap();
+        // Not a program: its run fails at once, after the hold.
+        let exe = folder.join("gallery-dl.exe");
+        std::fs::write(&exe, b"not a program").unwrap();
+        let tool = crate::make_current(
+            &root,
+            Installed {
+                version: "1.32.19".into(),
+                exe,
+            },
+        )
+        .unwrap();
+        let switch = crate::autoupdate::alone(&root).expect("nothing holds it yet");
+        let out = dir.path().join("gallery");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let ask = Ask {
+                limit: None,
+                rate: None,
+            };
+            let job = GalleryJob::start(
+                &tool,
+                "https://gallery.example/album",
+                &out,
+                &ask,
+                &FromBrowser::default(),
+                None,
+                None,
+            );
+            let _ = tx.send(job);
+        });
+        // A deadline for a failure only: the start returns at once. Before, it waited on the
+        // switch's lock for as long as the switch held it (here, for ever).
+        let job = match rx.recv_timeout(Duration::from_secs(120)) {
+            Ok(Ok(job)) => job,
+            Ok(Err(e)) => panic!("refused: {e}"),
+            Err(_) => {
+                drop(switch);
+                panic!("the start waited for the helper's lock");
+            }
+        };
+        assert_eq!(job.progress().state, State::Running, "nothing ran");
+        drop(switch);
+        let until = Instant::now() + Duration::from_secs(120);
+        while job.progress().state == State::Running {
+            assert!(Instant::now() < until, "the job never went on");
+            std::thread::sleep(Duration::from_millis(10)); // sleep-ok: polls the job's thread, with a deadline
+        }
+        assert!(
+            matches!(job.progress().state, State::Failed(_)),
+            "{:?}",
+            job.progress().state
+        );
     }
 }
