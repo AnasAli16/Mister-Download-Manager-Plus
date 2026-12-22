@@ -183,7 +183,7 @@ Keep changes focused and match the code around them. A few rules hold everywhere
 - **Clean room.** MDM contains no code, binaries, artwork, icons, sounds or text from Internet
   Download Manager or any other download manager. Never disassemble, decompile or patch another
   program, and never bypass anyone's licensing. See
-  [Not a reverse-engineering project](README.md#not-a-reverse-engineering-project).
+  [Not a reverse-engineering project](https://github.com/anefzaoui/misterdownloadmanager#not-a-reverse-engineering-project).
 - **Every text the user sees goes through `crate::i18n`** (`t`, `tc`, `tn`, `fmt`); after adding
   one, run `python tools/i18n/extract.py`. Data inside a sentence (a file name, an address, a
   size) goes in through `i18n::ltr` or `i18n::isolate`, so it reads right in right-to-left

@@ -29,14 +29,14 @@ Decisions follow MDM's documented principles:
 
 - **Clean room.** MDM contains no code or assets from Internet Download Manager or any other
   download manager, and nothing is ever taken apart
-  ([Not a reverse-engineering project](README.md#not-a-reverse-engineering-project)).
+  ([Not a reverse-engineering project](https://github.com/anefzaoui/misterdownloadmanager#not-a-reverse-engineering-project)).
 - **Privacy.** No telemetry, no analytics, no ads; MDM sends nothing about you to the project
   ([privacy policy](https://misterdownloadmanager.com/privacy.html)).
 - **The classic layout.** Nothing new to learn for people who know IDM: the toolbar, the
   categories, the list of downloads and the progress window are where they expect them
-  ([Why switch from IDM?](README.md#why-switch-from-idm)).
+  ([Why switch from IDM?](https://github.com/anefzaoui/misterdownloadmanager#why-switch-from-idm)).
 - **Free for everyone.** No paid edition, and nothing in the app is locked
-  ([Support MDM](README.md#support-mdm)).
+  ([Support MDM](https://github.com/anefzaoui/misterdownloadmanager#support-mdm)).
 
 A request that goes against them is declined, with the reason.
 
